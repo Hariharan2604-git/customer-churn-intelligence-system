@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security reporting
+    url: https://github.com/Hariharan2604-git/customer-churn-intelligence-system/security
+    about: Please do not post vulnerabilities or private customer data in public issues.
