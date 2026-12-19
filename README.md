@@ -12,9 +12,7 @@
   <img alt="Project status" src="https://img.shields.io/badge/Project-Educational%20Prototype-16A085">
 </p>
 
-ChurnIQ is a portfolio and learning project that takes a customer churn classification model beyond a notebook and places it inside a web-based customer intelligence workflow. It combines a Flask application, an interactive analytics dashboard, a customer assessment form, saved prediction history, and rule-based retention guidance.
-
-> **Current repository status:** The project documentation and repository standards are being organized here. The complete runnable application bundle is available in the accompanying GitHub-ready project archive; source, model, notebook, and screenshot assets should be pushed together before treating a fresh clone as runnable.
+ChurnIQ takes a customer churn classification model beyond a notebook and places it inside a web-based customer intelligence workflow. It combines a Flask application, an interactive analytics dashboard, a customer assessment form, saved prediction history, and rule-based retention guidance.
 
 ## Highlights
 
@@ -27,16 +25,16 @@ ChurnIQ is a portfolio and learning project that takes a customer churn classifi
 - **Data layer:** SQLite by default; optional MySQL connection.
 - **Reproducibility:** executed notebook, model card, architecture notes, and model-comparison record.
 
-## Dashboard preview
+## Product screenshots
 
-The application dashboard is designed to answer four operational questions:
+### Analytics dashboard
+![ChurnIQ analytics dashboard](docs/images/dashboard-overview.png)
 
-1. What does the historical training cohort look like?
-2. How did the five evaluated classifiers compare?
-3. How many customers have been assessed in this application?
-4. Which recent assessments may need human review?
+### Customer assessment — profile and services
+![Customer prediction form](docs/images/customer-prediction-form-top.png)
 
-The dashboard separates **training-set statistics** from **new app assessments**. The historical churn rate is a property of the IBM sample; live counters are populated by predictions saved in the local application database.
+### Customer assessment — contract and billing
+![Customer prediction form billing section](docs/images/customer-prediction-form-billing.png)
 
 ## Technology stack
 
@@ -148,7 +146,7 @@ python -m pip install -r requirements-dev.txt
 pytest -q
 ```
 
-GitHub Actions is configured to run the test suite on pushes and pull requests once the runnable source bundle is present in the repository.
+GitHub Actions runs the test suite on pushes and pull requests.
 
 ## Responsible use and limitations
 
