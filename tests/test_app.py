@@ -62,7 +62,9 @@ def test_valid_submission_is_scored_and_saved(client, app):
     response = client.post("/predict", data=VALID_FORM, follow_redirects=True)
     assert response.status_code == 200
     assert b"High" in response.data
-    assert b"82.0%" in response.data
+    # The percent sign is deliberately a separate small HTML element.
+    assert b"82.0" in response.data
+    assert b"<small>%</small>" in response.data
     with app.app_context():
         saved = Prediction.query.one()
         assert saved.customer_name == "Synthetic customer A"
