@@ -6,11 +6,11 @@ ChurnIQ is an educational customer-retention prototype built with Flask, pandas,
 scikit-learn, and SQLAlchemy. It provides an analytics dashboard, a 19-feature
 customer assessment form, prediction history, and human-review prompts.
 
-> **Model availability:** application source and a reproducible training script are
-> included. The raw dataset and generated joblib model are intentionally not stored
-> in Git. Obtain the dataset and train the local model before making predictions.
-> Dashboard and history pages work without the model artifact; the app does not
-> fabricate predictions.
+> **Model availability:** application source and a reproducible model-selection
+> training script are included. The raw dataset and generated joblib model are
+> intentionally not stored in Git. Obtain the dataset and train the local model
+> before making predictions. Dashboard and history pages work without the model;
+> the app does not fabricate predictions.
 
 ## Features
 
@@ -29,7 +29,7 @@ customer assessment form, prediction history, and human-review prompts.
 | Layer | Technology |
 |---|---|
 | Backend | Python 3.11, Flask 3.1.2 |
-| Model | pandas, NumPy, scikit-learn 1.6.1, joblib |
+| Model | pandas 2.2.3, NumPy 2.3.5, scikit-learn 1.8.0, joblib 1.5.3 |
 | Database | Flask-SQLAlchemy, SQLite or MySQL |
 | Frontend | HTML5, CSS3, JavaScript |
 | Quality | pytest, Ruff, GitHub Actions, CodeQL |
@@ -64,14 +64,20 @@ for example mysql+pymysql://user:password@host/database.
 python -m scripts.train_model
 ~~~
 
-The script validates required columns, converts TotalCharges to numeric,
-performs a stratified 80/20 split with random state 42, fits a preprocessing
-pipeline with a Decision Tree, evaluates holdout metrics, and writes:
+The training script validates the required columns, converts TotalCharges to
+numeric, compares six classifiers on a validation split, selects the best model
+by validation ROC-AUC, refits it on the combined development data, and evaluates
+it once on a separate test holdout. Preprocessing remains inside each fitted
+scikit-learn Pipeline to prevent imputation/scaling/encoding leakage.
+
+The script writes:
 - model/best_customer_churn_model.pkl
 - model/model_metadata.json
 
-Generated files are ignored by Git. Only load model files created locally from
-trusted data and code: joblib/pickle deserialization can execute code.
+Generated files are ignored by Git. The model artifact must be loaded with the
+pinned scikit-learn and joblib versions in requirements.txt. Only load model
+files created locally from trusted data and code: joblib/pickle deserialization
+can execute code.
 
 ## Application routes
 
@@ -99,13 +105,14 @@ ruff check app.py feature_schema.py scripts tests
 GitHub Actions runs compilation, linting and tests. CodeQL analyzes tracked
 Python source files when present.
 
-## Model and evaluation context
+## Reproducible training run
 
-Project documentation records an earlier Decision Tree experiment on the IBM
-Telco sample: accuracy 0.740, precision 0.507, recall 0.791, F1-score 0.618 and
-ROC-AUC 0.828. These are historical reference values, not a promise that a
-newly generated local model will reproduce them exactly. Use metrics printed by
-your own training run.
+On the IBM Telco sample CSV with random state 42, the validation comparison
+selected Gradient Boosting (validation ROC-AUC 0.8406). After refitting on the
+development partition, the untouched test set returned accuracy 0.8062,
+precision 0.6735, recall 0.5241, F1-score 0.5895, and ROC-AUC 0.8434.
+These are one reproducible split's results, not a guarantee of performance on
+new populations.
 
 The documented cohort contains 7,043 records: 5,174 retained and 1,869 churned.
 New local assessment records do not change those historical figures.
