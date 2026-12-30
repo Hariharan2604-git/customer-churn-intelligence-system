@@ -6,12 +6,36 @@ Base URL for local development: http://127.0.0.1:5050.
 
 | Method | Path | Purpose | Success |
 |---|---|---|---|
-| GET | / | Render analytics overview | 200 HTML |
+| GET | / | Render interactive analytics overview | 200 HTML |
+| GET | /api/analytics | Return aggregate dashboard analytics | 200 JSON |
 | GET | /predict | Render customer assessment form | 200 HTML |
 | POST | /predict | Validate, score, persist and redirect to result | 302 redirect |
 | GET | /predictions | Render paginated saved history | 200 HTML |
 | GET | /predictions/id | Render one saved assessment | 200 HTML or 404 |
 | GET | /health | Return database and model readiness | 200 ready or 503 degraded |
+
+## GET /api/analytics
+
+Returns aggregate-only data for the interactive dashboard:
+
+- \`assessments.summary\`: number of saved assessments, predicted churn/stay
+  counts, and mean predicted churn probability.
+- \`assessments.outcomes\`: predicted churn versus predicted stay counts.
+- \`assessments.risk_distribution\`: counts in Low, Medium and High presentation bands.
+- \`assessments.trend\`: monthly saved assessment and predicted-churn counts.
+- \`cohort.summary\`: aggregate IBM Telco cohort counts and churn rate.
+- \`cohort.segments\`: churn rate and cohort size by contract, tenure band,
+  payment method and internet service.
+- \`model\`: selected algorithm, scikit-learn version and held-out test metrics
+  from the locally generated model metadata file.
+
+The endpoint does not return customer names, email addresses, raw customer
+rows, or per-customer model inputs. The dashboard refresh button re-requests
+the endpoint. Trend and segment controls update charts client-side.
+
+If the local CSV is missing, \`cohort.available\` is false and the dashboard
+explains how to restore the dataset. If model metadata is absent, performance
+cards show an unavailable state instead of placeholder scores.
 
 ## POST /predict
 
@@ -22,9 +46,9 @@ InternetService, OnlineSecurity, OnlineBackup, DeviceProtection, TechSupport,
 StreamingTV, StreamingMovies, Contract, PaperlessBilling, PaymentMethod,
 MonthlyCharges, TotalCharges.
 
-The accepted categorical values are defined in the Data Dictionary and
-feature_schema.py. Customer reference is required (maximum 100 characters);
-contact email is optional (maximum 254 characters).
+The accepted categorical values are defined in feature_schema.py. Customer
+reference is required (maximum 100 characters); contact email is optional
+(maximum 254 characters).
 
 Validation checks:
 - tenure is a whole number from 0 through 72 months;
@@ -56,6 +80,8 @@ with status degraded and the corresponding readiness field.
 
 - State-changing form submissions use Flask-WTF CSRF protection.
 - Request bodies are size-limited and responses include basic security headers.
+- The analytics API returns aggregate values only and does not expose saved
+  customer PII or raw training-dataset rows.
 - This is not a versioned public REST API.
 - Authentication and authorization are not implemented.
 - Do not expose the Flask development server publicly.

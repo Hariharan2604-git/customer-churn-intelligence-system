@@ -1,4 +1,6 @@
-"""Flask route and validation tests use a deterministic synthetic model."""
+"""Flask route, validation and analytics tests use a deterministic synthetic model."""
+import json
+
 import pytest
 
 from app import Prediction, create_app, db
@@ -32,6 +34,8 @@ def app(tmp_path):
         "TESTING":True,"WTF_CSRF_ENABLED":False,"SECRET_KEY":"test-only-secret",
         "SQLALCHEMY_DATABASE_URI":f"sqlite:///{tmp_path / 'test.sqlite'}",
         "MODEL_PATH":str(tmp_path / "missing-model.pkl"),"MODEL_OBJECT":StubModel(),
+        "MODEL_METADATA_PATH":str(tmp_path / "missing-metadata.json"),
+        "ANALYTICS_DATASET_PATH":str(tmp_path / "missing-dataset.csv"),
         "ITEMS_PER_PAGE":2,
     })
     yield application
@@ -46,7 +50,10 @@ def client(app):
 
 
 def test_dashboard_and_form_render(client):
-    assert client.get("/").status_code == 200
+    dashboard = client.get("/")
+    assert dashboard.status_code == 200
+    assert b"Prediction trend" in dashboard.data
+    assert b"refreshAnalytics" in dashboard.data
     assert client.get("/predict").status_code == 200
     assert client.get("/predictions").status_code == 200
 
@@ -110,6 +117,8 @@ def test_prediction_is_unavailable_without_model(tmp_path):
         "TESTING":True,"WTF_CSRF_ENABLED":False,"SECRET_KEY":"test-only-secret",
         "SQLALCHEMY_DATABASE_URI":f"sqlite:///{tmp_path / 'no-model.sqlite'}",
         "MODEL_PATH":str(tmp_path / "missing-model.pkl"),"MODEL_OBJECT":None,
+        "MODEL_METADATA_PATH":str(tmp_path / "missing-metadata.json"),
+        "ANALYTICS_DATASET_PATH":str(tmp_path / "missing-dataset.csv"),
     })
     client = application.test_client()
     response = client.post("/predict", data=VALID_FORM)
@@ -118,3 +127,61 @@ def test_prediction_is_unavailable_without_model(tmp_path):
     health = client.get("/health")
     assert health.status_code == 503
     assert health.get_json()["model_loaded"] is False
+
+def test_analytics_api_aggregates_actual_saved_assessments(client):
+    response = client.post("/predict", data=VALID_FORM)
+    assert response.status_code == 302
+
+    payload = client.get("/api/analytics").get_json()
+    summary = payload["assessments"]["summary"]
+    assert summary["total"] == 1
+    assert summary["predicted_churn"] == 1
+    assert summary["predicted_stay"] == 0
+    assert summary["average_probability"] == 82.0
+    assert payload["assessments"]["risk_distribution"] == [
+        {"label":"Low","count":0},
+        {"label":"Medium","count":0},
+        {"label":"High","count":1},
+    ]
+
+
+def test_cohort_analytics_aggregates_csv_without_customer_details(tmp_path, app, client):
+    dataset = tmp_path / "cohort.csv"
+    dataset.write_text(
+        "Churn,Contract,tenure,PaymentMethod,InternetService\n"
+        "Yes,Month-to-month,2,Electronic check,Fiber optic\n"
+        "No,Two year,60,Credit card (automatic),DSL\n"
+        "Yes,Month-to-month,8,Electronic check,Fiber optic\n",
+        encoding="utf-8",
+    )
+    app.config["ANALYTICS_DATASET_PATH"] = str(dataset)
+
+    payload = client.get("/api/analytics").get_json()
+    cohort = payload["cohort"]
+    assert cohort["available"] is True
+    assert cohort["summary"] == {
+        "total":3,"churned":2,"retained":1,"churn_rate":66.67
+    }
+    contracts = {item["label"]: item for item in cohort["segments"]["contract"]}
+    assert contracts["Month-to-month"]["customers"] == 2
+    assert contracts["Month-to-month"]["churn_rate"] == 100.0
+    assert "customerID" not in json.dumps(cohort)
+    assert "Synthetic customer" not in json.dumps(cohort)
+
+
+def test_model_metrics_are_read_from_local_metadata(tmp_path, app, client):
+    metadata_path = tmp_path / "model_metadata.json"
+    metadata_path.write_text(json.dumps({
+        "selected_model":"Gradient Boosting",
+        "scikit_learn_version":"1.8.0",
+        "test_metrics":{
+            "accuracy":0.8062,"precision":0.6735,"recall":0.5241,
+            "f1":0.5895,"roc_auc":0.8434
+        }
+    }), encoding="utf-8")
+    app.config["MODEL_METADATA_PATH"] = str(metadata_path)
+
+    payload = client.get("/api/analytics").get_json()
+    assert payload["model"]["available"] is True
+    assert payload["model"]["name"] == "Gradient Boosting"
+    assert payload["model"]["metrics"]["roc_auc"] == 0.8434

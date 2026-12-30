@@ -1,10 +1,12 @@
 """ChurnIQ Flask application. Prediction requires a trusted locally trained model."""
 from __future__ import annotations
 
+import json
 import math
 import os
 import secrets
-from datetime import datetime
+from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 
 import joblib
@@ -53,6 +55,8 @@ def create_app(test_config: dict | None = None) -> Flask:
         SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", "sqlite:///churniq.sqlite"),
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         MODEL_PATH=str(model_path),
+        MODEL_METADATA_PATH=str(Path(__file__).resolve().parent / "model" / "model_metadata.json"),
+        ANALYTICS_DATASET_PATH=str(Path(__file__).resolve().parent / "data" / "WA_Fn-UseC_-Telco-Customer-Churn.csv"),
         ITEMS_PER_PAGE=10,
         MAX_CONTENT_LENGTH=16 * 1024,
         SESSION_COOKIE_HTTPONLY=True,
@@ -104,6 +108,165 @@ def load_model():
         model = None
     current_app.extensions["churniq_model"] = model
     return model
+
+
+
+ANALYTICS_COLUMNS = ["Churn", "Contract", "tenure", "PaymentMethod", "InternetService"]
+METRIC_NAMES = ("accuracy", "precision", "recall", "f1", "roc_auc")
+
+
+def _empty_cohort(reason: str) -> dict:
+    return {
+        "available": False,
+        "reason": reason,
+        "summary": {"total": 0, "churned": 0, "retained": 0, "churn_rate": 0.0},
+        "segments": {"contract": [], "tenure": [], "payment_method": [], "internet_service": []},
+    }
+
+
+def _segment_churn_rates(frame: pd.DataFrame, column: str) -> list[dict]:
+    values = frame[column].fillna("Unknown").astype(str).replace("", "Unknown")
+    grouped = (
+        pd.DataFrame({"segment": values, "churn": frame["churn_flag"]})
+        .groupby("segment", dropna=False)["churn"]
+        .agg(["count", "sum", "mean"])
+        .reset_index()
+        .sort_values("segment")
+    )
+    return [
+        {
+            "label": str(row["segment"]),
+            "customers": int(row["count"]),
+            "churned": int(row["sum"]),
+            "churn_rate": round(float(row["mean"]) * 100.0, 2),
+        }
+        for _, row in grouped.iterrows()
+    ]
+
+
+def load_cohort_analytics() -> dict:
+    """Return aggregate-only historical cohort figures from the local IBM CSV."""
+    path = Path(current_app.config["ANALYTICS_DATASET_PATH"])
+    try:
+        stat = path.stat()
+    except OSError:
+        return _empty_cohort(
+            "Dataset CSV not found. Place WA_Fn-UseC_-Telco-Customer-Churn.csv in data/."
+        )
+    cache_key = (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
+    cached = current_app.extensions.get("churniq_cohort_cache")
+    if cached and cached.get("key") == cache_key:
+        return cached["value"]
+    try:
+        frame = pd.read_csv(path, usecols=ANALYTICS_COLUMNS)
+        frame["churn_flag"] = frame["Churn"].astype(str).str.strip().map({"No": 0, "Yes": 1})
+        frame = frame.loc[frame["churn_flag"].notna()].copy()
+        if frame.empty:
+            return _empty_cohort("The dataset contains no valid Yes/No churn labels.")
+        frame["tenure"] = pd.to_numeric(frame["tenure"], errors="coerce")
+        bands = pd.cut(
+            frame["tenure"], bins=[-0.01, 12, 24, 48, 72],
+            labels=["0–12 months", "13–24 months", "25–48 months", "49–72 months"],
+            include_lowest=True,
+        )
+        frame["tenure_band"] = bands.astype("object").where(bands.notna(), "Unknown")
+        total = int(len(frame))
+        churned = int(frame["churn_flag"].sum())
+        result = {
+            "available": True,
+            "reason": None,
+            "summary": {
+                "total": total, "churned": churned, "retained": total - churned,
+                "churn_rate": round(churned / total * 100.0, 2),
+            },
+            "segments": {
+                "contract": _segment_churn_rates(frame, "Contract"),
+                "tenure": _segment_churn_rates(frame, "tenure_band"),
+                "payment_method": _segment_churn_rates(frame, "PaymentMethod"),
+                "internet_service": _segment_churn_rates(frame, "InternetService"),
+            },
+        }
+    except (OSError, ValueError, KeyError, pd.errors.ParserError):
+        current_app.logger.exception("ChurnIQ cohort analytics could not be generated.")
+        return _empty_cohort("The local CSV could not be read or is missing required columns.")
+    current_app.extensions["churniq_cohort_cache"] = {"key": cache_key, "value": result}
+    return result
+
+
+def load_model_metadata() -> dict:
+    """Read metrics emitted by the local model training script."""
+    path = Path(current_app.config["MODEL_METADATA_PATH"])
+    if not path.is_file():
+        return {"available": False, "name": None, "metrics": {}}
+    try:
+        metadata = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        current_app.logger.exception("ChurnIQ model metadata could not be read.")
+        return {"available": False, "name": None, "metrics": {}}
+    raw_metrics = metadata.get("test_metrics") or metadata.get("metrics") or {}
+    metrics = {}
+    for metric in METRIC_NAMES:
+        try:
+            value = float(raw_metrics[metric])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if math.isfinite(value) and 0.0 <= value <= 1.0:
+            metrics[metric] = value
+    return {
+        "available": bool(metrics),
+        "name": metadata.get("selected_model") or metadata.get("model"),
+        "metrics": metrics,
+        "scikit_learn_version": metadata.get("scikit_learn_version"),
+    }
+
+
+def build_prediction_analytics() -> dict:
+    """Aggregate saved assessment records for dashboard chart data."""
+    records = Prediction.query.order_by(Prediction.created_at.asc()).all()
+    total = len(records)
+    churned = sum(1 for row in records if row.predicted_churn)
+    average = sum(float(row.churn_probability) for row in records) / total if total else 0.0
+    risk_counts = Counter((row.risk_band or "Unknown").title() for row in records)
+    now = datetime.now(timezone.utc)
+    current_index = now.year * 12 + now.month - 1
+    months = []
+    for offset in range(11, -1, -1):
+        year, month_zero = divmod(current_index - offset, 12)
+        months.append((f"{year:04d}-{month_zero + 1:02d}", year, month_zero + 1))
+    monthly_counts = Counter()
+    monthly_churn = Counter()
+    for row in records:
+        stamp = row.created_at
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        key = stamp.strftime("%Y-%m")
+        monthly_counts[key] += 1
+        if row.predicted_churn:
+            monthly_churn[key] += 1
+    trend = [
+        {
+            "month": key,
+            "label": datetime(year, month, 1).strftime("%b %y"),
+            "assessments": int(monthly_counts[key]),
+            "predicted_churn": int(monthly_churn[key]),
+        }
+        for key, year, month in months
+    ]
+    return {
+        "summary": {
+            "total": total, "predicted_churn": churned, "predicted_stay": total - churned,
+            "average_probability": round(average * 100.0, 2),
+        },
+        "outcomes": [
+            {"label": "Predicted churn", "count": churned},
+            {"label": "Predicted stay", "count": total - churned},
+        ],
+        "risk_distribution": [
+            {"label": name, "count": int(risk_counts[name])}
+            for name in ("Low", "Medium", "High")
+        ],
+        "trend": trend,
+    }
 
 
 def validate_submission(form):
@@ -216,10 +379,25 @@ def render_prediction_form(values=None, errors=None, status=200):
 def dashboard():
     recent = Prediction.query.order_by(Prediction.created_at.desc()).limit(5).all()
     return render_template(
-        "dashboard.html", historical=HISTORICAL_METRICS, model_comparison=MODEL_COMPARISON,
-        total_assessments=Prediction.query.count(), recent_predictions=recent,
+        "dashboard.html",
+        cohort=load_cohort_analytics(),
+        analytics=build_prediction_analytics(),
+        model=load_model_metadata(),
+        total_assessments=Prediction.query.count(),
+        recent_predictions=recent,
         model_available=load_model() is not None,
     )
+
+
+@main.get("/api/analytics")
+def analytics_api():
+    """Return aggregate-only cohort, model and saved-assessment analytics."""
+    return jsonify({
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "assessments": build_prediction_analytics(),
+        "cohort": load_cohort_analytics(),
+        "model": load_model_metadata(),
+    })
 
 
 @main.route("/predict", methods=["GET", "POST"])

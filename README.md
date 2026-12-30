@@ -14,7 +14,10 @@ customer assessment form, prediction history, and human-review prompts.
 
 ## Features
 
-- Historical cohort KPIs and classifier-comparison dashboard.
+- Interactive analytics dashboard backed by saved assessment records and the local IBM CSV.
+- Churn-versus-stay, risk distribution, monthly activity, and cohort segmentation charts.
+- Refreshable dashboard data and interactive trend-window and segment controls.
+- Model performance cards populated from the training metadata JSON.
 - Validated 19-feature customer assessment form.
 - Local scikit-learn pipeline inference with estimated probability and risk band.
 - Rule-based retention prompts for human review.
@@ -83,7 +86,8 @@ can execute code.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | / | Analytics overview |
+| GET | / | Interactive analytics overview |
+| GET | /api/analytics | Aggregate dashboard analytics JSON |
 | GET | /predict | Assessment form |
 | POST | /predict | Validate, score and save an assessment |
 | GET | /predictions | Paginated history |
