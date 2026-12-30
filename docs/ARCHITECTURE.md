@@ -8,11 +8,12 @@
 4. The locally trained scikit-learn Pipeline performs imputation, scaling and categorical encoding, then the selected classifier estimates churn class and probability.
 5. The application maps probability to a presentation band (Low below 40%, Medium 40% to below 70%, High 70% or above), creates rule-based review prompts, and stores the assessment using SQLAlchemy.
 6. Dashboard counters and prediction history query the local database.
+7. A CSV batch is fully validated, scored in one model call and explained in bounded TreeSHAP chunks before the separate BatchRun record is committed. Batch reports remain distinct from single-customer Prediction history.
 
 ## Components
 
 - app.py: Flask application factory, routes, validation, inference, persistence, analytics and explanation endpoints.
-- explainability.py: probability-scale TreeSHAP service that groups transformed contributions back to the original 19 input fields.
+- explainability.py: probability-scale TreeSHAP service that groups transformed contributions back to the original 19 input fields and supports bounded batch explanations.
 - feature_schema.py: one canonical ordered feature list and accepted categorical values.
 - scripts/train_model.py: reproducible multi-classifier model-selection training script.
 - model/best_customer_churn_model.pkl: generated locally; deliberately not committed.
@@ -20,7 +21,7 @@
 - templates/: dashboard, input form, result and history pages.
 - static/: responsive styles and minimal browser interaction.
 - tests/test_app.py: route, validation, analytics API, explanation API and persistence tests.
-- tests/test_explainability.py: real TreeSHAP additivity and global-importance integration tests.
+- tests/test_explainability.py: real TreeSHAP additivity, global-importance and multi-row explanation tests.
 
 ## Model and data lifecycle
 
@@ -41,7 +42,7 @@ joblib/pickle deserialization can execute code.
 ## Design constraints
 
 - Feature names, values and order must match the training pipeline.
-- The local SQLite database is the default; MySQL is optional via DATABASE_URL.
+- The local SQLite database is the default; MySQL is optional via DATABASE_URL. BatchRun is a separate table created by SQLAlchemy create_all, so existing Prediction rows are not altered.
 - If the model artifact is absent, dashboard and history remain usable but model
   scoring is disabled and readiness returns HTTP 503.
 - SHAP attributions are model explanations, not causal effects or intervention guarantees.

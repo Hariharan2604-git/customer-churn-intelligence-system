@@ -19,6 +19,8 @@ customer assessment form, prediction history, and human-review prompts.
 - Refreshable dashboard data and interactive trend-window and segment controls.
 - Model performance cards populated from the training metadata JSON.
 - Local and global SHAP explanations for individual predictions and cohort-level feature drivers.
+- CSV batch prediction for up to 500 customer rows, with per-customer TreeSHAP explanations.
+- Persisted batch summaries and downloadable prediction/explanation CSV reports.
 - Validated 19-feature customer assessment form.
 - Local scikit-learn pipeline inference with estimated probability and risk band.
 - Rule-based retention prompts for human review.
@@ -83,6 +85,39 @@ pinned scikit-learn and joblib versions in requirements.txt. Only load model
 files created locally from trusted data and code: joblib/pickle deserialization
 can execute code.
 
+## CSV batch prediction
+
+Open **Batch prediction** in the navigation or visit \`/batch\`. Download the
+provided template from \`/batch/template\`, fill one customer per row, then
+upload the CSV. The batch limit is 500 rows and 4 MB per request.
+
+Required headers are the exact 19 feature names from feature_schema.py:
+\`gender\`, \`SeniorCitizen\`, \`Partner\`, \`Dependents\`, \`tenure\`,
+\`PhoneService\`, \`MultipleLines\`, \`InternetService\`, \`OnlineSecurity\`,
+\`OnlineBackup\`, \`DeviceProtection\`, \`TechSupport\`, \`StreamingTV\`,
+\`StreamingMovies\`, \`Contract\`, \`PaperlessBilling\`, \`PaymentMethod\`,
+\`MonthlyCharges\`, and \`TotalCharges\`.
+
+Optional reference columns are \`customer_name\`, \`customerID\` or
+\`customer_id\`, and \`contact_email\`. If no reference column is provided,
+ChurnIQ assigns a batch row reference. The IBM dataset's optional \`Churn\`
+target column is ignored. Use the exact accepted category spellings from the
+single-customer assessment form.
+
+The whole file is validated before prediction. If any row is invalid, no batch
+is scored or saved; the page identifies the CSV row and validation issue.
+Accepted rows are scored with one model prediction call and SHAP values are
+computed in bounded chunks. A completed batch is stored in the separate
+\`batch_runs\` table; it does not create individual Prediction history records
+or alter prior single-customer assessments. The batch result page can export
+probability, presentation risk band, all 19 inputs and the top three SHAP
+drivers for each row.
+
+The export is intended for spreadsheet review. Formula-like text cells are
+escaped before CSV output. Uploaded content is stored locally in the configured
+database; use synthetic or appropriately anonymized customer references and
+contact details for demonstrations.
+
 ## Model explainability
 
 ChurnIQ uses SHAP TreeExplainer against the fitted Gradient Boosting classifier
@@ -118,6 +153,11 @@ review remains required.
 | GET | /api/analytics | Aggregate dashboard analytics JSON |
 | GET | /api/explainability | Global mean-absolute TreeSHAP feature importance |
 | GET | /api/explanations/id | Local TreeSHAP explanation for a saved assessment |
+| GET | /batch | Batch CSV upload page |
+| POST | /batch | Validate, score, explain and save a batch |
+| GET | /batch/template | Download the CSV upload template |
+| GET | /batch/id | View saved batch results |
+| GET | /batch/id/download | Download batch predictions and SHAP drivers |
 | GET | /predict | Assessment form |
 | POST | /predict | Validate, score and save an assessment |
 | GET | /predictions | Paginated history |

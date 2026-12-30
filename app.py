@@ -498,6 +498,222 @@ def local_explanation_api(prediction_id: int):
         }), 503
 
 
+
+@main.get("/batch/template")
+def batch_template():
+    """Download a one-row synthetic CSV showing the required upload schema."""
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["customer_name", "contact_email", *FEATURE_COLUMNS])
+    writer.writerow([
+        "Demo batch customer 001", "",
+        "Female", "0", "Yes", "No", "8", "Yes", "No", "Fiber optic",
+        "No", "Yes", "No", "No", "Yes", "Yes", "Month-to-month", "Yes",
+        "Electronic check", "89.90", "719.20",
+    ])
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="churniq_batch_template.csv"'},
+    )
+
+
+@main.route("/batch", methods=["GET", "POST"])
+def batch_predict():
+    """Validate, score and explain a CSV batch before persisting one atomic batch run."""
+    if request.method == "GET":
+        return render_template(
+            "batch.html",
+            errors=[],
+            model_available=load_model() is not None,
+            max_rows=current_app.config["BATCH_MAX_ROWS"],
+            feature_columns=FEATURE_COLUMNS,
+        )
+
+    upload = request.files.get("file")
+    if upload is None or not upload.filename:
+        return render_template(
+            "batch.html",
+            errors=["Choose a CSV file to upload."],
+            model_available=load_model() is not None,
+            max_rows=current_app.config["BATCH_MAX_ROWS"],
+            feature_columns=FEATURE_COLUMNS,
+        ), 400
+
+    prepared, errors, filename = parse_batch_upload(upload)
+    if errors:
+        return render_template(
+            "batch.html",
+            errors=errors,
+            model_available=load_model() is not None,
+            max_rows=current_app.config["BATCH_MAX_ROWS"],
+            feature_columns=FEATURE_COLUMNS,
+        ), 400
+
+    model = load_model()
+    if model is None:
+        return render_template(
+            "batch.html",
+            errors=["The trained model is unavailable. Train the local model before uploading a batch."],
+            model_available=False,
+            max_rows=current_app.config["BATCH_MAX_ROWS"],
+            feature_columns=FEATURE_COLUMNS,
+        ), 503
+
+    feature_frame = pd.DataFrame(
+        [row["features"] for row in prepared],
+        columns=FEATURE_COLUMNS,
+    )
+    try:
+        predictions = score_customers(model, feature_frame)
+        explanations = get_explainability_service().explain_many(
+            feature_frame,
+            chunk_size=current_app.config["BATCH_SHAP_CHUNK_SIZE"],
+        )
+        if len(predictions) != len(prepared) or len(explanations) != len(prepared):
+            raise ValueError("The model or SHAP service returned an incomplete batch.")
+    except ExplainabilityUnavailable as exc:
+        return render_template(
+            "batch.html",
+            errors=[str(exc)],
+            model_available=True,
+            max_rows=current_app.config["BATCH_MAX_ROWS"],
+            feature_columns=FEATURE_COLUMNS,
+        ), 503
+    except Exception:
+        current_app.logger.exception("ChurnIQ batch scoring or SHAP explanation failed.")
+        return render_template(
+            "batch.html",
+            errors=["The batch could not be scored and explained. No batch results were saved."],
+            model_available=True,
+            max_rows=current_app.config["BATCH_MAX_ROWS"],
+            feature_columns=FEATURE_COLUMNS,
+        ), 503
+
+    results = []
+    for index, (customer, prediction, explanation) in enumerate(
+        zip(prepared, predictions, explanations),
+        start=1,
+    ):
+        predicted_churn, probability = prediction
+        results.append({
+            "row_number": index,
+            "customer_name": customer["customer_name"],
+            "contact_email": customer["contact_email"],
+            "input_data": customer["features"],
+            "predicted_churn": bool(predicted_churn),
+            "predicted_outcome": "Churn" if predicted_churn else "Stay",
+            "churn_probability": float(probability),
+            "risk_band": risk_band(probability),
+            "shap_baseline_percent": float(explanation["base_probability_percent"]),
+            "shap_additivity_error_percentage_points": float(
+                explanation["additivity_error_percentage_points"]
+            ),
+            "top_features": explanation["contributions"][:3],
+        })
+
+    churn_count = sum(1 for row in results if row["predicted_churn"])
+    risk_counts = Counter(row["risk_band"] for row in results)
+    batch = BatchRun(
+        filename=filename,
+        total_rows=len(results),
+        predicted_churn=churn_count,
+        predicted_stay=len(results) - churn_count,
+        low_risk=risk_counts["Low"],
+        medium_risk=risk_counts["Medium"],
+        high_risk=risk_counts["High"],
+        results=results,
+    )
+    try:
+        db.session.add(batch)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("ChurnIQ could not persist the completed batch.")
+        return render_template(
+            "batch.html",
+            errors=["The batch was processed but could not be saved to the local database."],
+            model_available=True,
+            max_rows=current_app.config["BATCH_MAX_ROWS"],
+            feature_columns=FEATURE_COLUMNS,
+        ), 500
+
+    return redirect(url_for("main.batch_detail", batch_id=batch.id))
+
+
+@main.get("/batch/<int:batch_id>")
+def batch_detail(batch_id: int):
+    batch = db.session.get(BatchRun, batch_id)
+    if batch is None:
+        return render_template("404.html"), 404
+    return render_template("batch_detail.html", batch=batch)
+
+
+@main.get("/batch/<int:batch_id>/download")
+def batch_download(batch_id: int):
+    """Export saved batch predictions and top SHAP drivers as a spreadsheet-ready CSV."""
+    batch = db.session.get(BatchRun, batch_id)
+    if batch is None:
+        return render_template("404.html"), 404
+
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    headers = [
+        "row_number", "customer_reference", "contact_email", "predicted_outcome",
+        "churn_probability_percent", "risk_band", *FEATURE_COLUMNS,
+        "shap_baseline_probability_percent", "shap_additivity_error_percentage_points",
+    ]
+    for rank in range(1, 4):
+        headers.extend([
+            f"top_{rank}_feature",
+            f"top_{rank}_value",
+            f"top_{rank}_impact_percentage_points",
+            f"top_{rank}_direction",
+        ])
+    writer.writerow(headers)
+
+    for result in batch.results:
+        row = [
+            result["row_number"],
+            csv_safe_text(result["customer_name"]),
+            csv_safe_text(result.get("contact_email") or ""),
+            result["predicted_outcome"],
+            round(result["churn_probability"] * 100.0, 4),
+            result["risk_band"],
+        ]
+        row.extend(
+            csv_safe_text(result["input_data"][name])
+            if isinstance(result["input_data"][name], str)
+            else result["input_data"][name]
+            for name in FEATURE_COLUMNS
+        )
+        row.extend([
+            result["shap_baseline_percent"],
+            result["shap_additivity_error_percentage_points"],
+        ])
+        top_features = result.get("top_features", [])
+        for index in range(3):
+            if index < len(top_features):
+                item = top_features[index]
+                row.extend([
+                    csv_safe_text(item["feature"]),
+                    csv_safe_text(item["value"]),
+                    item["impact_percentage_points"],
+                    item["direction"],
+                ])
+            else:
+                row.extend(["", "", "", ""])
+        writer.writerow(row)
+
+    payload = io.BytesIO(output.getvalue().encode("utf-8-sig"))
+    return send_file(
+        payload,
+        mimetype="text/csv",
+        as_attachment=True,
+        download_name=f"churniq_batch_{batch.id}_results.csv",
+    )
+
+
 @main.route("/predict", methods=["GET", "POST"])
 def predict():
     if request.method == "GET":

@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Batch prediction{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">BATCH CUSTOMER INTELLIGENCE</p>
+    <h1>Upload a customer CSV</h1>
+    <p class="muted">Score multiple customer profiles and generate a TreeSHAP explanation for every row.</p>
+  </div>
+  <a class="button secondary" href="{{ url_for('main.dashboard') }}">← Overview</a>
+</section>
+
+{% if not model_available %}
+<div class="notice warning"><strong>Batch scoring unavailable.</strong> A trusted local model is required before an upload can be processed.</div>
+{% endif %}
+{% if errors %}
+<div class="notice error" role="alert"><strong>The batch was not processed:</strong><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>
+{% endif %}
+
+<section class="batch-intro-grid">
+  <article class="panel batch-intro-card">
+    <p class="eyebrow">ONE WORKFLOW</p>
+    <h2>Predictions with explanations</h2>
+    <p class="muted">Every accepted row receives a churn estimate, probability, presentation risk band, and its three strongest SHAP feature contributions. Results are saved together as one batch run.</p>
+    <div class="batch-feature-chips"><span>Model inference</span><span>Risk classification</span><span>Local TreeSHAP</span><span>CSV export</span></div>
+  </article>
+  <article class="panel batch-limit-card">
+    <p class="eyebrow">UPLOAD LIMIT</p>
+    <strong>{{ max_rows }}</strong>
+    <span>customers per batch</span>
+    <p class="muted small">CSV files up to 4 MB. A batch is saved only when every row passes validation and receives its explanation.</p>
+  </article>
+</section>
+
+<section class="panel batch-upload-panel">
+  <div class="panel-heading">
+    <div><p class="eyebrow">UPLOAD FILE</p><h2>Choose your customer data</h2></div>
+    <a class="text-link" href="{{ url_for('main.batch_template') }}">Download CSV template ↓</a>
+  </div>
+  <form method="post" action="{{ url_for('main.batch_predict') }}" enctype="multipart/form-data" data-batch-form>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="batch-dropzone" for="batchCsvFile">
+      <span class="batch-file-icon">⇧</span>
+      <strong>Select a CSV file</strong>
+      <span id="batchFileName" class="muted">Choose a .csv file from your computer</span>
+      <input id="batchCsvFile" type="file" name="file" accept=".csv,text/csv" required>
+    </label>
+    <div class="batch-submit-row">
+      <p class="muted small">Uses the same 19 feature fields as single-customer assessment. No existing individual assessments are changed.</p>
+      <button class="button primary" type="submit" {% if not model_available %}disabled{% endif %}>Predict and explain batch →</button>
+    </div>
+  </form>
+</section>
+
+<section class="panel batch-schema-panel">
+  <div class="panel-heading"><div><p class="eyebrow">CSV SCHEMA</p><h2>Required customer columns</h2></div><span class="tag">Exact header names</span></div>
+  <p class="muted small">All model fields below are required. Optional reference columns are <code>customer_name</code>, <code>customerID</code>, and <code>contact_email</code>. The IBM Telco <code>Churn</code> label column is ignored if present.</p>
+  <div class="schema-chip-grid">{% for column in feature_columns %}<code>{{ column }}</code>{% endfor %}</div>
+  <p class="muted small">If no customer reference column is provided, ChurnIQ assigns a batch row reference automatically. Numeric values must be finite; tenure must be 0–72 months; service categories must match the single-assessment form.</p>
+</section>
+{% endblock %}

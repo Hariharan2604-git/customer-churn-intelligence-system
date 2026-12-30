@@ -12,6 +12,26 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  const batchForm = document.querySelector("[data-batch-form]");
+  if (batchForm) {
+    const fileInput = batchForm.querySelector('input[type="file"]');
+    const fileName = document.getElementById("batchFileName");
+    if (fileInput && fileName) {
+      fileInput.addEventListener("change", () => {
+        fileName.textContent = fileInput.files && fileInput.files.length
+          ? fileInput.files[0].name
+          : "Choose a .csv file from your computer";
+      });
+    }
+    batchForm.addEventListener("submit", () => {
+      const button = batchForm.querySelector('button[type="submit"]');
+      if (button && !button.disabled) {
+        button.disabled = true;
+        button.textContent = "Scoring and explaining batch…";
+      }
+    });
+  }
+
   const dashboard = document.querySelector("[data-analytics-dashboard]");
   if (!dashboard) return;
 

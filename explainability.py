@@ -133,52 +133,71 @@ class ShapExplainability:
         return result
 
     def explain(self, input_frame: pd.DataFrame) -> dict:
-        """Explain one saved customer row in churn-probability percentage points."""
+        """Explain one customer row in churn-probability percentage points."""
         if len(input_frame) != 1:
             raise ValueError("A local explanation requires exactly one customer row.")
+        return self.explain_many(input_frame, chunk_size=1)[0]
+
+    def explain_many(
+        self,
+        input_frame: pd.DataFrame,
+        chunk_size: int = 50,
+    ) -> list[dict]:
+        """Explain multiple rows in bounded chunks to control memory use."""
         ordered = input_frame.loc[:, FEATURE_COLUMNS].copy()
-        transformed = self._transform(ordered)
-        shap_values, base_values = self._positive_shap_output(transformed)
-        grouped = self._group_contributions(shap_values)
-        probability = float(self._probabilities(transformed)[0])
-        base_probability = float(base_values[0])
-        contributions = []
+        if ordered.empty:
+            return []
+        if chunk_size < 1:
+            raise ValueError("chunk_size must be at least one.")
 
         labels = {field["name"]: field["label"] for field in FEATURE_FIELDS}
-        raw_values = ordered.iloc[0].to_dict()
-        for index, name in enumerate(FEATURE_COLUMNS):
-            impact = float(grouped[0, index] * 100.0)
-            value = raw_values[name]
-            if isinstance(value, (float, np.floating)) and math.isfinite(float(value)):
-                value = round(float(value), 3)
-            contributions.append({
-                "key": name,
-                "feature": labels.get(name, name),
-                "value": str(value),
-                "impact_percentage_points": round(impact, 4),
-                "direction": "increases" if impact >= 0 else "decreases",
-            })
+        results = []
+        for start in range(0, len(ordered), chunk_size):
+            chunk = ordered.iloc[start:start + chunk_size]
+            transformed = self._transform(chunk)
+            shap_values, base_values = self._positive_shap_output(transformed)
+            grouped = self._group_contributions(shap_values)
+            probabilities = self._probabilities(transformed)
 
-        contributions.sort(
-            key=lambda item: abs(item["impact_percentage_points"]),
-            reverse=True,
-        )
-        reconstructed = base_probability + float(grouped[0].sum())
-        error = abs(reconstructed - probability) * 100.0
-        return {
-            "method": "TreeSHAP",
-            "output": "churn probability",
-            "base_probability_percent": round(base_probability * 100.0, 4),
-            "predicted_probability_percent": round(probability * 100.0, 4),
-            "reconstructed_probability_percent": round(reconstructed * 100.0, 4),
-            "additivity_error_percentage_points": round(error, 6),
-            "contributions": contributions,
-            "interpretation": (
-                "Positive contributions push the model estimate toward churn; "
-                "negative contributions push it away from churn. Contributions are "
-                "associations in this model, not causal explanations."
-            ),
-        }
+            for row_index in range(len(chunk)):
+                contributions = []
+                raw_values = chunk.iloc[row_index].to_dict()
+                for feature_index, name in enumerate(FEATURE_COLUMNS):
+                    impact = float(grouped[row_index, feature_index] * 100.0)
+                    value = raw_values[name]
+                    if isinstance(value, (float, np.floating)) and math.isfinite(float(value)):
+                        value = round(float(value), 3)
+                    contributions.append({
+                        "key": name,
+                        "feature": labels.get(name, name),
+                        "value": str(value),
+                        "impact_percentage_points": round(impact, 4),
+                        "direction": "increases" if impact >= 0 else "decreases",
+                    })
+
+                contributions.sort(
+                    key=lambda item: abs(item["impact_percentage_points"]),
+                    reverse=True,
+                )
+                base_probability = float(base_values[row_index])
+                probability = float(probabilities[row_index])
+                reconstructed = base_probability + float(grouped[row_index].sum())
+                error = abs(reconstructed - probability) * 100.0
+                results.append({
+                    "method": "TreeSHAP",
+                    "output": "churn probability",
+                    "base_probability_percent": round(base_probability * 100.0, 4),
+                    "predicted_probability_percent": round(probability * 100.0, 4),
+                    "reconstructed_probability_percent": round(reconstructed * 100.0, 4),
+                    "additivity_error_percentage_points": round(error, 6),
+                    "contributions": contributions,
+                    "interpretation": (
+                        "Positive contributions push the model estimate toward churn; "
+                        "negative contributions push it away from churn. Contributions "
+                        "are associations in this model, not causal explanations."
+                    ),
+                })
+        return results
 
     def global_importance(self, limit: int = 10) -> list[dict]:
         """Rank original input fields by mean absolute grouped SHAP contribution."""

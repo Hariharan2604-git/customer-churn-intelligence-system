@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Batch results{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">BATCH RUN · #{{ batch.id }}</p>
+    <h1>Batch prediction results</h1>
+    <p class="muted">{{ batch.filename }} · {{ batch.created_at.strftime("%d %B %Y at %H:%M UTC") }}</p>
+  </div>
+  <div class="heading-actions">
+    <a class="button secondary" href="{{ url_for('main.batch_predict') }}">＋ New batch</a>
+    <a class="button primary" href="{{ url_for('main.batch_download', batch_id=batch.id) }}">Download results CSV ↓</a>
+  </div>
+</section>
+
+<section class="metric-grid batch-result-metrics">
+  <article class="metric-card"><span>Customers processed</span><strong>{{ "{:,}".format(batch.total_rows) }}</strong><small>Predictions and SHAP saved</small></article>
+  <article class="metric-card accent"><span>Predicted churn</span><strong>{{ "{:,}".format(batch.predicted_churn) }}</strong><small>{{ "%.1f"|format(batch.predicted_churn / batch.total_rows * 100) if batch.total_rows else 0 }}% of this batch</small></article>
+  <article class="metric-card"><span>Predicted stay</span><strong>{{ "{:,}".format(batch.predicted_stay) }}</strong><small>Model outcome</small></article>
+  <article class="metric-card"><span>High-risk profiles</span><strong>{{ "{:,}".format(batch.high_risk) }}</strong><small>Presentation band only</small></article>
+</section>
+
+<section class="panel">
+  <div class="panel-heading"><div><p class="eyebrow">PREDICTION PORTFOLIO</p><h2>Customer-level results</h2><p class="muted small">Every row includes the three largest absolute SHAP contributions for this customer.</p></div><span class="tag">{{ batch.total_rows }} customers</span></div>
+  <div class="table-wrap batch-results-wrap">
+    <table class="batch-results-table">
+      <thead><tr><th>Customer reference</th><th>Outcome</th><th>Probability</th><th>Risk</th><th>Top SHAP drivers</th></tr></thead>
+      <tbody>
+      {% for item in batch.results %}
+        <tr>
+          <td><strong>{{ item.customer_name }}</strong><small class="table-secondary">CSV row {{ item.row_number }}</small></td>
+          <td><span class="result-pill {{ 'churn' if item.predicted_churn else 'stay' }}">{{ item.predicted_outcome }}</span></td>
+          <td>{{ "%.1f"|format(item.churn_probability * 100) }}%</td>
+          <td><span class="risk {{ item.risk_band|lower }}">{{ item.risk_band }}</span></td>
+          <td>
+            <div class="batch-driver-list">
+            {% for driver in item.top_features %}
+              <span class="batch-driver {{ 'positive' if driver.impact_percentage_points >= 0 else 'negative' }}">{{ driver.feature }} <b>{{ "+" if driver.impact_percentage_points >= 0 else "−" }}{{ "%.2f"|format(driver.impact_percentage_points|abs) }} pp</b></span>
+            {% endfor %}
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel batch-risk-summary">
+  <div class="panel-heading"><div><p class="eyebrow">RISK DISTRIBUTION</p><h2>Presentation bands</h2></div><span class="tag">Display thresholds</span></div>
+  <div class="batch-risk-grid">
+    {% for label, count, cls in [("Low", batch.low_risk, "low"), ("Medium", batch.medium_risk, "medium"), ("High", batch.high_risk, "high")] %}
+      <div class="batch-risk-item"><div><span>{{ label }} risk</span><strong>{{ count }}</strong></div><div class="batch-risk-track"><i class="{{ cls }}" style="width: {{ (count / batch.total_rows * 100) if batch.total_rows else 0 }}%"></i></div><small>{{ "%.1f"|format(count / batch.total_rows * 100) if batch.total_rows else 0 }}% of batch</small></div>
+    {% endfor %}
+  </div>
+</section>
+
+<div class="notice warning">Churn probabilities are model estimates, not certainties. Risk bands are presentation thresholds, not validated intervention thresholds. SHAP values explain model behavior, not causation. Require human review before customer-facing action.</div>
+{% endblock %}

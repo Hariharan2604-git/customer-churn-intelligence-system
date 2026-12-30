@@ -10,6 +10,11 @@ Base URL for local development: http://127.0.0.1:5050.
 | GET | /api/analytics | Return aggregate dashboard analytics | 200 JSON |
 | GET | /api/explainability | Return global TreeSHAP feature importance | 200 JSON or 503 |
 | GET | /api/explanations/id | Return one saved assessment's local TreeSHAP values | 200 JSON, 404 or 503 |
+| GET | /batch | Render CSV batch upload page | 200 HTML |
+| POST | /batch | Validate, score, explain and save a CSV batch | 302 redirect, 400, 503 or 500 |
+| GET | /batch/template | Download a synthetic CSV template | 200 CSV |
+| GET | /batch/id | View saved batch results | 200 HTML or 404 |
+| GET | /batch/id/download | Download predictions and top SHAP drivers | 200 CSV or 404 |
 | GET | /predict | Render customer assessment form | 200 HTML |
 | POST | /predict | Validate, score, persist and redirect to result | 302 redirect |
 | GET | /predictions | Render paginated saved history | 200 HTML |
@@ -39,6 +44,46 @@ If the local CSV is missing, \`cohort.available\` is false and the dashboard
 explains how to restore the dataset. If model metadata is absent, performance
 cards show an unavailable state instead of placeholder scores.
 
+
+## CSV batch prediction
+
+### GET /batch/template
+
+Downloads a one-row synthetic CSV template. The required model headers are
+the same exact 19 fields used by the single-customer form. Optional columns:
+\`customer_name\`, \`customerID\`, \`customer_id\`, and \`contact_email\`.
+The optional IBM Telco label column \`Churn\` is ignored.
+
+### POST /batch
+
+Multipart form upload using the \`file\` field. Accepts UTF-8 \`.csv\` files up
+to 4 MB, with a maximum of 500 customer rows.
+
+Processing is atomic at the batch level:
+1. Parse and validate headers and every row; reject the complete upload if any
+   row is invalid.
+2. Score the valid feature frame with the saved local model.
+3. Compute probability-scale TreeSHAP explanations for each row in chunks.
+4. Persist a completed run and the customer-level result rows in the separate
+   \`batch_runs\` table.
+5. Redirect to the saved batch detail page.
+
+A validation error returns HTTP 400 and does not create a batch. A missing model
+or SHAP reference data returns HTTP 503 and does not create a batch. The upload
+does not create individual Prediction rows or change single-customer history.
+
+### GET /batch/id
+
+Renders the batch summary and all customer results, including outcome,
+probability, risk band and top three SHAP contributions.
+
+### GET /batch/id/download
+
+Exports a spreadsheet-ready CSV containing customer reference, optional contact
+email, predicted outcome, probability, risk band, all 19 model features, SHAP
+baseline/additivity diagnostic and the top three feature contributions. Formula-
+like text values are escaped. This is a local development feature; do not expose
+uploaded data or exports publicly without authentication and authorization.
 
 ## GET /api/explainability
 

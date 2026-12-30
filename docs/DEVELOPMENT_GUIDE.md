@@ -34,6 +34,18 @@ It writes model/best_customer_churn_model.pkl and model/model_metadata.json.
 Do not load joblib/pickle files from untrusted sources because deserialization
 can execute code.
 
+## CSV batch prediction
+
+Visit /batch to upload a UTF-8 CSV containing the 19 exact model feature
+columns. Download /batch/template for a working sample. Optional reference
+columns are customer_name, customerID/customer_id and contact_email; an IBM
+Telco Churn label column is ignored. Up to 500 rows and 4 MB are accepted.
+All rows are validated before inference; any invalid row rejects the complete
+batch. Predictions and TreeSHAP explanations are computed before the new
+BatchRun database record is committed. Results are reviewed at /batch/id and
+exported at /batch/id/download. Batch runs do not create single Prediction
+history rows.
+
 ## Run and test
 
 ~~~bash

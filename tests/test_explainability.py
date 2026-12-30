@@ -85,3 +85,35 @@ def test_global_tree_shap_importance_is_sorted_and_uses_original_fields():
     scores = [item["mean_absolute_impact_percentage_points"] for item in results]
     assert scores == sorted(scores, reverse=True)
     assert all(item["key"] in FEATURE_COLUMNS for item in results)
+
+
+def test_tree_shap_explain_many_reconstructs_probability_for_each_row():
+    features = synthetic_customers()
+    target = (
+        (features["Contract"] == "Month-to-month")
+        | (features["tenure"] < 18)
+        | (features["MonthlyCharges"] > 85)
+    ).astype(int)
+    pipeline = Pipeline([
+        ("preprocessor", build_preprocessor()),
+        ("classifier", GradientBoostingClassifier(
+            n_estimators=8, max_depth=2, random_state=42
+        )),
+    ])
+    pipeline.fit(features.iloc[:60], target.iloc[:60])
+
+    service = ShapExplainability(
+        pipeline,
+        background_frame=features.iloc[:30],
+        global_frame=features.iloc[30:60],
+    )
+    results = service.explain_many(features.iloc[60:65], chunk_size=2)
+
+    assert len(results) == 5
+    assert all(result["method"] == "TreeSHAP" for result in results)
+    assert all(result["additivity_error_percentage_points"] < 0.01 for result in results)
+    assert all(len(result["contributions"]) == len(FEATURE_COLUMNS) for result in results)
+    assert all(
+        abs(result["predicted_probability_percent"] - result["reconstructed_probability_percent"]) < 0.01
+        for result in results
+    )

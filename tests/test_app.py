@@ -1,9 +1,11 @@
-"""Flask route, validation and analytics tests use a deterministic synthetic model."""
+"""Flask route, validation, analytics and batch tests."""
+import csv
+import io
 import json
 
 import pytest
 
-from app import Prediction, create_app, db
+from app import BatchRun, Prediction, create_app, db
 
 
 class StubModel:
@@ -11,10 +13,10 @@ class StubModel:
 
     def predict(self, frame):
         assert len(frame.columns) == 19
-        return [1]
+        return [1] * len(frame)
 
     def predict_proba(self, frame):
-        return [[0.18, 0.82]]
+        return [[0.18, 0.82] for _ in range(len(frame))]
 
 
 VALID_FORM = {
@@ -56,6 +58,7 @@ def test_dashboard_and_form_render(client):
     assert b"refreshAnalytics" in dashboard.data
     assert client.get("/predict").status_code == 200
     assert client.get("/predictions").status_code == 200
+    assert client.get("/batch").status_code == 200
 
 
 def test_health_reports_model_and_database(client):
@@ -69,7 +72,6 @@ def test_valid_submission_is_scored_and_saved(client, app):
     response = client.post("/predict", data=VALID_FORM, follow_redirects=True)
     assert response.status_code == 200
     assert b"High" in response.data
-    # The percent sign is deliberately a separate small HTML element.
     assert b"82.0" in response.data
     assert b"<small>%</small>" in response.data
     with app.app_context():
@@ -128,10 +130,10 @@ def test_prediction_is_unavailable_without_model(tmp_path):
     assert health.status_code == 503
     assert health.get_json()["model_loaded"] is False
 
+
 def test_analytics_api_aggregates_actual_saved_assessments(client):
     response = client.post("/predict", data=VALID_FORM)
     assert response.status_code == 302
-
     payload = client.get("/api/analytics").get_json()
     summary = payload["assessments"]["summary"]
     assert summary["total"] == 1
@@ -155,7 +157,6 @@ def test_cohort_analytics_aggregates_csv_without_customer_details(tmp_path, app,
         encoding="utf-8",
     )
     app.config["ANALYTICS_DATASET_PATH"] = str(dataset)
-
     payload = client.get("/api/analytics").get_json()
     cohort = payload["cohort"]
     assert cohort["available"] is True
@@ -180,11 +181,11 @@ def test_model_metrics_are_read_from_local_metadata(tmp_path, app, client):
         }
     }), encoding="utf-8")
     app.config["MODEL_METADATA_PATH"] = str(metadata_path)
-
     payload = client.get("/api/analytics").get_json()
     assert payload["model"]["available"] is True
     assert payload["model"]["name"] == "Gradient Boosting"
     assert payload["model"]["metrics"]["roc_auc"] == 0.8434
+
 
 def test_local_explanation_api_returns_feature_attributions_without_customer_pii(client, app, monkeypatch):
     import app as app_module
@@ -198,10 +199,8 @@ def test_local_explanation_api_returns_feature_attributions_without_customer_pii
         def explain(self, frame):
             assert list(frame.columns) == list(app_module.FEATURE_COLUMNS)
             return {
-                "method":"TreeSHAP",
-                "output":"churn probability",
-                "base_probability_percent":25.0,
-                "predicted_probability_percent":82.0,
+                "method":"TreeSHAP","output":"churn probability",
+                "base_probability_percent":25.0,"predicted_probability_percent":82.0,
                 "reconstructed_probability_percent":82.0,
                 "additivity_error_percentage_points":0.0,
                 "contributions":[{
@@ -230,8 +229,7 @@ def test_global_explainability_api_returns_aggregated_feature_importance(client,
 
         def global_importance(self, limit=10):
             return [{
-                "key":"tenure",
-                "feature":"Tenure (months)",
+                "key":"tenure","feature":"Tenure (months)",
                 "mean_absolute_impact_percentage_points":4.5,
             }]
 
@@ -243,3 +241,142 @@ def test_global_explainability_api_returns_aggregated_feature_importance(client,
     assert payload["method"] == "TreeSHAP"
     assert payload["reference_rows"] == 3
     assert payload["features"][0]["feature"] == "Tenure (months)"
+
+
+def make_batch_csv(customer_names=("Batch customer A", "Batch customer B")):
+    output = io.StringIO()
+    columns = ["customer_name", "contact_email"] + [
+        name for name in VALID_FORM if name not in {"customer_name", "contact_email"}
+    ]
+    writer = csv.DictWriter(output, fieldnames=columns)
+    writer.writeheader()
+    for name in customer_names:
+        row = dict(VALID_FORM)
+        row["customer_name"] = name
+        writer.writerow(row)
+    return output.getvalue()
+
+
+def fake_batch_explainer(frame):
+    return [
+        {
+            "base_probability_percent":25.0,
+            "predicted_probability_percent":82.0,
+            "additivity_error_percentage_points":0.0,
+            "contributions":[
+                {
+                    "key":"Contract","feature":"Contract","value":str(row["Contract"]),
+                    "impact_percentage_points":35.0,"direction":"increases"
+                },
+                {
+                    "key":"tenure","feature":"Tenure (months)","value":str(row["tenure"]),
+                    "impact_percentage_points":20.0,"direction":"increases"
+                },
+                {
+                    "key":"MonthlyCharges","feature":"Monthly charges (USD)",
+                    "value":str(row["MonthlyCharges"]),
+                    "impact_percentage_points":10.0,"direction":"increases"
+                },
+            ],
+        }
+        for _, row in frame.iterrows()
+    ]
+
+
+def test_batch_upload_scores_explains_saves_and_exports_csv(client, app, monkeypatch):
+    import app as app_module
+
+    class FakeBatchService:
+        def explain_many(self, frame, chunk_size=50):
+            assert len(frame) == 2
+            return fake_batch_explainer(frame)
+
+    monkeypatch.setattr(app_module, "get_explainability_service", lambda: FakeBatchService())
+    response = client.post(
+        "/batch",
+        data={"file": (io.BytesIO(make_batch_csv().encode("utf-8")), "customers.csv")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 302
+    assert "/batch/" in response.headers["Location"]
+
+    with app.app_context():
+        batch = BatchRun.query.one()
+        batch_id = batch.id
+        assert batch.total_rows == 2
+        assert batch.predicted_churn == 2
+        assert batch.predicted_stay == 0
+        assert batch.medium_risk == 2
+        assert len(batch.results) == 2
+        assert batch.results[0]["top_features"][0]["feature"] == "Contract"
+        assert Prediction.query.count() == 0
+
+    detail = client.get(f"/batch/{batch_id}")
+    assert detail.status_code == 200
+    assert b"Batch customer A" in detail.data
+    assert b"Contract" in detail.data
+
+    download = client.get(f"/batch/{batch_id}/download")
+    assert download.status_code == 200
+    assert "text/csv" in download.content_type
+    assert b"customer_reference" in download.data
+    assert b"top_1_feature" in download.data
+    assert b"Batch customer A" in download.data
+
+
+def test_batch_rejects_missing_feature_columns_without_saving(client, app):
+    content = "customer_name,gender,Contract\nDemo customer,Female,Month-to-month\n"
+    response = client.post(
+        "/batch",
+        data={"file": (io.BytesIO(content.encode("utf-8")), "incomplete.csv")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 400
+    assert b"Missing required model columns" in response.data
+    with app.app_context():
+        assert BatchRun.query.count() == 0
+
+
+def test_batch_rejects_invalid_customer_rows_atomically(client, app):
+    columns = ["customer_name", "contact_email"] + [
+        name for name in VALID_FORM if name not in {"customer_name", "contact_email"}
+    ]
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=columns)
+    writer.writeheader()
+    invalid = dict(VALID_FORM)
+    invalid["customer_name"] = "Invalid batch customer"
+    invalid["tenure"] = "73"
+    writer.writerow(invalid)
+    response = client.post(
+        "/batch",
+        data={"file": (io.BytesIO(output.getvalue().encode("utf-8")), "invalid.csv")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 400
+    assert b"CSV row 2" in response.data
+    assert b"Tenure must be between 0 and 72 months" in response.data
+    with app.app_context():
+        assert BatchRun.query.count() == 0
+
+
+def test_batch_template_contains_all_required_model_columns(client):
+    response = client.get("/batch/template")
+    assert response.status_code == 200
+    text = response.data.decode("utf-8")
+    assert "customer_name,contact_email" in text
+    for column in (
+        "gender", "SeniorCitizen", "Partner", "Dependents", "tenure",
+        "PhoneService", "MultipleLines", "InternetService", "OnlineSecurity",
+        "OnlineBackup", "DeviceProtection", "TechSupport", "StreamingTV",
+        "StreamingMovies", "Contract", "PaperlessBilling", "PaymentMethod",
+        "MonthlyCharges", "TotalCharges",
+    ):
+        assert column in text
+
+
+def test_batch_upload_page_is_available(client):
+    response = client.get("/batch")
+    assert response.status_code == 200
+    assert b"Upload a customer CSV" in response.data
+    assert b"Download CSV template" in response.data
