@@ -17,7 +17,8 @@ from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFProtect
 from sqlalchemy import text
 
-from feature_schema import FEATURE_COLUMNS, FEATURE_FIELDS
+from feature_schema import FEATURE_COLUMNS, FEATURE_FIELDS, NUMERIC_FEATURES
+from explainability import ExplainabilityUnavailable, ShapExplainability
 
 db = SQLAlchemy()
 csrf = CSRFProtect()
@@ -269,6 +270,53 @@ def build_prediction_analytics() -> dict:
     }
 
 
+
+
+def get_explainability_service() -> ShapExplainability:
+    """Build or reuse a cached TreeSHAP service using the local cohort as background."""
+    model = load_model()
+    if model is None:
+        raise ExplainabilityUnavailable("The local trained model is not available.")
+
+    dataset_path = Path(current_app.config["ANALYTICS_DATASET_PATH"])
+    try:
+        stat = dataset_path.stat()
+    except OSError as exc:
+        raise ExplainabilityUnavailable(
+            "The IBM Telco CSV is required as a reference population for SHAP explanations."
+        ) from exc
+
+    cache_key = (id(model), str(dataset_path.resolve()), stat.st_mtime_ns, stat.st_size)
+    cached = current_app.extensions.get("churniq_shap_service")
+    if cached and cached.get("key") == cache_key:
+        return cached["service"]
+
+    try:
+        frame = pd.read_csv(dataset_path, usecols=FEATURE_COLUMNS)
+        for column in NUMERIC_FEATURES:
+            frame[column] = pd.to_numeric(frame[column], errors="coerce")
+        frame = frame.dropna(how="all", subset=FEATURE_COLUMNS)
+        if frame.empty:
+            raise ExplainabilityUnavailable("The local CSV contains no usable reference rows.")
+
+        background = frame.sample(n=min(100, len(frame)), random_state=42)
+        global_rows = frame.sample(n=min(250, len(frame)), random_state=73)
+        service = ShapExplainability(model, background, global_rows)
+    except ExplainabilityUnavailable:
+        raise
+    except (OSError, ValueError, KeyError, pd.errors.ParserError) as exc:
+        current_app.logger.exception("ChurnIQ could not prepare SHAP reference data.")
+        raise ExplainabilityUnavailable(
+            "The local IBM CSV could not be prepared for SHAP explanations."
+        ) from exc
+
+    current_app.extensions["churniq_shap_service"] = {
+        "key": cache_key,
+        "service": service,
+    }
+    return service
+
+
 def validate_submission(form):
     """Validate metadata and all 19 model features before inference."""
     errors = []
@@ -398,6 +446,56 @@ def analytics_api():
         "cohort": load_cohort_analytics(),
         "model": load_model_metadata(),
     })
+
+
+@main.get("/api/explainability")
+def global_explainability_api():
+    """Return global mean-absolute TreeSHAP drivers from the local cohort sample."""
+    try:
+        service = get_explainability_service()
+        return jsonify({
+            "available": True,
+            "method": "TreeSHAP",
+            "reference_rows": int(len(service.global_frame)),
+            "output": "churn probability",
+            "features": service.global_importance(limit=10),
+        })
+    except ExplainabilityUnavailable as exc:
+        return jsonify({"available": False, "reason": str(exc), "features": []}), 503
+    except Exception:
+        current_app.logger.exception("ChurnIQ global SHAP analysis failed.")
+        return jsonify({
+            "available": False,
+            "reason": "Global SHAP analysis could not be computed for this model.",
+            "features": [],
+        }), 503
+
+
+@main.get("/api/explanations/<int:prediction_id>")
+def local_explanation_api(prediction_id: int):
+    """Return local TreeSHAP contributions for one saved assessment, without PII."""
+    record = db.session.get(Prediction, prediction_id)
+    if record is None:
+        return jsonify({"available": False, "reason": "Assessment not found."}), 404
+    try:
+        service = get_explainability_service()
+        frame = pd.DataFrame([record.input_data], columns=FEATURE_COLUMNS)
+        explanation = service.explain(frame)
+        explanation.update({
+            "available": True,
+            "prediction_id": record.id,
+            "predicted_outcome": "Churn" if record.predicted_churn else "Stay",
+            "stored_probability_percent": round(record.churn_probability * 100.0, 4),
+        })
+        return jsonify(explanation)
+    except ExplainabilityUnavailable as exc:
+        return jsonify({"available": False, "reason": str(exc)}), 503
+    except Exception:
+        current_app.logger.exception("ChurnIQ local SHAP explanation failed.")
+        return jsonify({
+            "available": False,
+            "reason": "This assessment could not be explained by the current model.",
+        }), 503
 
 
 @main.route("/predict", methods=["GET", "POST"])

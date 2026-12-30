@@ -18,6 +18,7 @@ customer assessment form, prediction history, and human-review prompts.
 - Churn-versus-stay, risk distribution, monthly activity, and cohort segmentation charts.
 - Refreshable dashboard data and interactive trend-window and segment controls.
 - Model performance cards populated from the training metadata JSON.
+- Local and global SHAP explanations for individual predictions and cohort-level feature drivers.
 - Validated 19-feature customer assessment form.
 - Local scikit-learn pipeline inference with estimated probability and risk band.
 - Rule-based retention prompts for human review.
@@ -32,7 +33,7 @@ customer assessment form, prediction history, and human-review prompts.
 | Layer | Technology |
 |---|---|
 | Backend | Python 3.11, Flask 3.1.2 |
-| Model | pandas 2.2.3, NumPy 2.3.5, scikit-learn 1.8.0, joblib 1.5.3 |
+| Model | pandas 2.2.3, NumPy 2.3.5, scikit-learn 1.8.0, joblib 1.5.3, SHAP 0.50.0 |
 | Database | Flask-SQLAlchemy, SQLite or MySQL |
 | Frontend | HTML5, CSS3, JavaScript |
 | Quality | pytest, Ruff, GitHub Actions, CodeQL |
@@ -82,12 +83,41 @@ pinned scikit-learn and joblib versions in requirements.txt. Only load model
 files created locally from trusted data and code: joblib/pickle deserialization
 can execute code.
 
+## Model explainability
+
+ChurnIQ uses SHAP TreeExplainer against the fitted Gradient Boosting classifier
+inside the saved preprocessing pipeline. Explanations are computed in churn
+probability space, then one-hot encoded contributions are grouped back into the
+original 19 customer input fields.
+
+- **Local explanations:** each saved assessment detail page shows the reference
+  baseline, the assessment's estimated churn probability, and the strongest
+  positive/negative feature contributions in percentage points.
+- **Global explanations:** the dashboard ranks input fields by mean absolute
+  grouped SHAP contribution across a deterministic sample of the historical
+  IBM cohort.
+- **Reference population:** 100 deterministic CSV rows are used as the
+  interventional TreeSHAP background; up to 250 separate rows are used for the
+  global importance summary. The reference sample contains feature columns
+  only; customer identifiers and churn labels are not sent to the browser.
+- **API privacy:** explanation endpoints return feature labels, feature values
+  for the selected saved assessment, attribution values and aggregate feature
+  importance. They do not return customer names, contact emails or raw CSV rows.
+
+Positive SHAP contributions move the model estimate toward churn; negative
+contributions move it away. SHAP explanations describe how this fitted model
+uses the supplied features. They do not prove causation, establish why a person
+will churn, or show that changing a feature will change the outcome. Human
+review remains required.
+
 ## Application routes
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | / | Interactive analytics overview |
 | GET | /api/analytics | Aggregate dashboard analytics JSON |
+| GET | /api/explainability | Global mean-absolute TreeSHAP feature importance |
+| GET | /api/explanations/id | Local TreeSHAP explanation for a saved assessment |
 | GET | /predict | Assessment form |
 | POST | /predict | Validate, score and save an assessment |
 | GET | /predictions | Paginated history |

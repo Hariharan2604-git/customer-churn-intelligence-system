@@ -25,6 +25,18 @@ was selected and refitted on the combined development partition. The serialized
 pipeline was generated using scikit-learn 1.8.0 and joblib 1.5.3. Keep these
 versions when loading this artifact.
 
+## Explainability
+
+SHAP TreeExplainer is applied to the fitted Gradient Boosting classifier in
+probability-output mode. The pipeline's one-hot encoded categorical
+contributions are grouped into their original source features. Local
+explanations are computed for saved assessments; global importance is averaged
+over a deterministic sample of the IBM cohort.
+
+SHAP values describe model behavior relative to a reference population. They
+are not causal effects, do not identify a customer's true reasons for leaving,
+and do not guarantee that changing an input will change churn risk.
+
 ## Evaluation setup
 
 Stratified 60/20/20 train/validation/test split with random state 42. Model

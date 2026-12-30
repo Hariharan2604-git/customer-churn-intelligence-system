@@ -5,6 +5,7 @@
 - Python 3.11 is the CI baseline.
 - Install pinned dependencies with python -m pip install -r requirements-dev.txt.
 - Load the saved pipeline with scikit-learn 1.8.0 and joblib 1.5.3.
+- SHAP TreeExplainer is pinned to 0.50.0 and installed from requirements.txt.
 
 ## Setup
 

@@ -1,4 +1,24 @@
-{% extends "base.html" %}{% block title %}Assessment result{% endblock %}{% block content %}
+{% extends "base.html" %}
+{% block title %}Assessment result{% endblock %}
+{% block content %}
 <section class="page-heading"><div><p class="eyebrow">ASSESSMENT RESULT · #{{ prediction.id }}</p><h1>{{ prediction.customer_name }}</h1><p class="muted">Created {{ prediction.created_at.strftime("%d %B %Y at %H:%M UTC") }}</p></div><a class="button secondary" href="{{ url_for('main.prediction_history') }}">← History</a></section>
 <section class="result-grid"><article class="result-card"><span class="muted">Model estimate</span><div class="result-outcome {{ 'churn' if prediction.predicted_churn else 'stay' }}">{{ "Churn predicted" if prediction.predicted_churn else "Stay predicted" }}</div><div class="probability">{{ "%.1f"|format(prediction.churn_probability * 100) }}<small>%</small></div><span class="muted">Estimated churn probability</span></article><article class="panel result-side"><p class="eyebrow">PRESENTATION BAND</p><span class="risk large {{ prediction.risk_band|lower }}">{{ prediction.risk_band }} risk</span><p class="muted small">Low below 40%, Medium 40% to below 70%, High 70% or above. These are not validated intervention thresholds.</p></article></section>
-<section class="panel"><p class="eyebrow">HUMAN REVIEW PROMPTS</p><h2>Suggested next steps</h2><ul class="recommendations">{% for item in prediction.recommendations %}<li>{{ item }}</li>{% endfor %}</ul></section><section class="panel"><p class="eyebrow">INPUT SNAPSHOT</p><h2>Submitted customer features</h2><div class="detail-grid">{% for name, value in prediction.input_data.items() %}<div><span>{{ name }}</span><strong>{{ value }}</strong></div>{% endfor %}</div></section><div class="notice warning">This is an educational model estimate, not a fact about an individual customer. Require human review before action.</div>{% endblock %}
+<section class="panel shap-local-panel" data-local-shap data-explanation-url="{{ url_for('main.local_explanation_api', prediction_id=prediction.id) }}">
+  <div class="panel-heading"><div><p class="eyebrow">MODEL EXPLAINABILITY · SHAP</p><h2>Why did the model make this estimate?</h2></div><span class="tag">Local TreeSHAP</span></div>
+  <p class="muted small">SHAP estimates how each input feature moves this model's churn probability away from a reference baseline. Positive contributions push the estimate toward churn; negative contributions push it away.</p>
+  <div class="shap-equation">
+    <div><span>Reference baseline</span><strong id="shapBaseline">Calculating…</strong></div>
+    <span class="shap-equation-symbol">＋</span>
+    <div><span>Feature contributions</span><strong id="shapContributionTotal">—</strong></div>
+    <span class="shap-equation-symbol">＝</span>
+    <div><span>Model estimate</span><strong id="shapPrediction">{{ "%.1f"|format(prediction.churn_probability * 100) }}%</strong></div>
+  </div>
+  <div class="shap-section-heading"><h3>Top factors for this assessment</h3><span class="muted small">Impact in probability points</span></div>
+  <div id="localShapDrivers" class="shap-drivers"><div class="chart-empty">Calculating feature contributions from the trained model…</div></div>
+  <p id="localShapStatus" class="muted small" aria-live="polite"></p>
+  <p class="notice warning shap-caveat">These are model attributions, not causal explanations. A contribution does not prove that changing a feature would change a customer's outcome.</p>
+</section>
+<section class="panel"><p class="eyebrow">HUMAN REVIEW PROMPTS</p><h2>Suggested next steps</h2><ul class="recommendations">{% for item in prediction.recommendations %}<li>{{ item }}</li>{% endfor %}</ul></section>
+<section class="panel"><p class="eyebrow">INPUT SNAPSHOT</p><h2>Submitted customer features</h2><div class="detail-grid">{% for name, value in prediction.input_data.items() %}<div><span>{{ name }}</span><strong>{{ value }}</strong></div>{% endfor %}</div></section>
+<div class="notice warning">This is an educational model estimate, not a fact about an individual customer. Require human review before action.</div>
+{% endblock %}

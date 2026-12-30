@@ -185,3 +185,61 @@ def test_model_metrics_are_read_from_local_metadata(tmp_path, app, client):
     assert payload["model"]["available"] is True
     assert payload["model"]["name"] == "Gradient Boosting"
     assert payload["model"]["metrics"]["roc_auc"] == 0.8434
+
+def test_local_explanation_api_returns_feature_attributions_without_customer_pii(client, monkeypatch):
+    import app as app_module
+
+    response = client.post("/predict", data=VALID_FORM)
+    assert response.status_code == 302
+    with app_module.app.app_context():
+        record_id = Prediction.query.one().id
+
+    class FakeService:
+        def explain(self, frame):
+            assert list(frame.columns) == list(app_module.FEATURE_COLUMNS)
+            return {
+                "method":"TreeSHAP",
+                "output":"churn probability",
+                "base_probability_percent":25.0,
+                "predicted_probability_percent":82.0,
+                "reconstructed_probability_percent":82.0,
+                "additivity_error_percentage_points":0.0,
+                "contributions":[{
+                    "key":"Contract","feature":"Contract","value":"Month-to-month",
+                    "impact_percentage_points":35.0,"direction":"increases"
+                }],
+                "interpretation":"Positive contributions push toward churn; negative contributions push away.",
+            }
+
+    monkeypatch.setattr(app_module, "get_explainability_service", lambda: FakeService())
+    payload = client.get(f"/api/explanations/{record_id}").get_json()
+    assert payload["available"] is True
+    assert payload["prediction_id"] == record_id
+    assert payload["stored_probability_percent"] == 82.0
+    assert payload["contributions"][0]["feature"] == "Contract"
+    assert "customer_name" not in json.dumps(payload)
+    assert "contact_email" not in json.dumps(payload)
+    assert client.get("/api/explanations/99999").status_code == 404
+
+
+def test_global_explainability_api_returns_aggregated_feature_importance(client, monkeypatch):
+    import app as app_module
+
+    class FakeService:
+        global_frame = [1, 2, 3]
+
+        def global_importance(self, limit=10):
+            return [{
+                "key":"tenure",
+                "feature":"Tenure (months)",
+                "mean_absolute_impact_percentage_points":4.5,
+            }]
+
+    monkeypatch.setattr(app_module, "get_explainability_service", lambda: FakeService())
+    response = client.get("/api/explainability")
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["available"] is True
+    assert payload["method"] == "TreeSHAP"
+    assert payload["reference_rows"] == 3
+    assert payload["features"][0]["feature"] == "Tenure (months)"

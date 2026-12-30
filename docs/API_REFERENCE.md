@@ -8,6 +8,8 @@ Base URL for local development: http://127.0.0.1:5050.
 |---|---|---|---|
 | GET | / | Render interactive analytics overview | 200 HTML |
 | GET | /api/analytics | Return aggregate dashboard analytics | 200 JSON |
+| GET | /api/explainability | Return global TreeSHAP feature importance | 200 JSON or 503 |
+| GET | /api/explanations/id | Return one saved assessment's local TreeSHAP values | 200 JSON, 404 or 503 |
 | GET | /predict | Render customer assessment form | 200 HTML |
 | POST | /predict | Validate, score, persist and redirect to result | 302 redirect |
 | GET | /predictions | Render paginated saved history | 200 HTML |
@@ -36,6 +38,35 @@ the endpoint. Trend and segment controls update charts client-side.
 If the local CSV is missing, \`cohort.available\` is false and the dashboard
 explains how to restore the dataset. If model metadata is absent, performance
 cards show an unavailable state instead of placeholder scores.
+
+
+## GET /api/explainability
+
+Computes global TreeSHAP feature importance over a deterministic sample of up
+to 250 historical cohort rows. Returns original input feature names ranked by
+mean absolute grouped contribution, in churn-probability percentage points.
+The response contains no customer-level rows. If the model, SHAP dependency, or
+local reference CSV is unavailable, the endpoint returns HTTP 503 with an
+availability reason.
+
+## GET /api/explanations/id
+
+Returns a local TreeSHAP explanation for the saved assessment with the given ID.
+The response includes:
+- reference baseline churn probability;
+- stored/model churn probability and reconstructed probability;
+- grouped contributions for the original 19 input fields;
+- each field's saved value, direction and contribution in percentage points;
+- an additivity difference as a diagnostic.
+
+The local explanation endpoint does not return customer name or contact email.
+A missing assessment returns HTTP 404. If SHAP cannot initialize or compute a
+valid explanation, the endpoint returns HTTP 503. The implementation uses
+probability-scale interventional TreeSHAP and groups one-hot encoded values
+back to their original source field.
+
+Positive contributions push the estimate toward churn; negative contributions
+push it away. These values are model attributions, not causal effects.
 
 ## POST /predict
 
