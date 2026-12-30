@@ -1,14 +1,17 @@
 name: CodeQL
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
+      - ".github/workflows/codeql.yml"
       - "**.py"
       - "requirements*.txt"
   pull_request:
     branches: [main]
     paths:
+      - ".github/workflows/codeql.yml"
       - "**.py"
       - "requirements*.txt"
 
@@ -16,8 +19,30 @@ permissions:
   contents: read
 
 jobs:
+  detect-python-source:
+    name: Check for Python source
+    runs-on: ubuntu-latest
+    outputs:
+      has-python: ${{ steps.detect.outputs.has-python }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Detect tracked Python files
+        id: detect
+        shell: bash
+        run: |
+          if find . -type f -name '*.py' -not -path './.git/*' -print -quit | grep -q .; then
+            echo "has-python=true" >> "$GITHUB_OUTPUT"
+            echo "Python source found; CodeQL analysis will run."
+          else
+            echo "has-python=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Python source files are present. CodeQL analysis is skipped until application source is committed."
+          fi
+
   analyze:
     name: Analyze Python code
+    needs: detect-python-source
+    if: needs.detect-python-source.outputs.has-python == 'true'
     runs-on: ubuntu-latest
     permissions:
       actions: read
