@@ -186,12 +186,12 @@ def test_model_metrics_are_read_from_local_metadata(tmp_path, app, client):
     assert payload["model"]["name"] == "Gradient Boosting"
     assert payload["model"]["metrics"]["roc_auc"] == 0.8434
 
-def test_local_explanation_api_returns_feature_attributions_without_customer_pii(client, monkeypatch):
+def test_local_explanation_api_returns_feature_attributions_without_customer_pii(client, app, monkeypatch):
     import app as app_module
 
     response = client.post("/predict", data=VALID_FORM)
     assert response.status_code == 302
-    with app_module.app.app_context():
+    with app.app_context():
         record_id = Prediction.query.one().id
 
     class FakeService:
