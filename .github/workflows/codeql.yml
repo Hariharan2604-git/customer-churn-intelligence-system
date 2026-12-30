@@ -26,7 +26,7 @@ jobs:
       has-python: ${{ steps.detect.outputs.has-python }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Detect tracked Python files
         id: detect
         shell: bash
@@ -50,7 +50,7 @@ jobs:
       security-events: write
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3
         with:
