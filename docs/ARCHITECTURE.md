@@ -1,24 +1,37 @@
 # Architecture
 
-## Request flow
+## Runtime request flow
 
-1. A user opens the dashboard or submits the customer assessment form in the browser.
-2. Flask handles the route, validates required inputs, bounds, and numeric values.
-3. The fields are assembled into a pandas DataFrame with the same 19 feature names and column order used at training time.
-4. The saved scikit-learn Pipeline performs its own imputation, scaling, and categorical encoding, then the Decision Tree returns a class and probability.
-5. The application maps the probability to a display band (Low < 40%, Medium 40–<70%, High >=70%), generates rule-based retention guidance, and stores the assessment through SQLAlchemy.
-6. Dashboard counters, latest assessments, and history pages read from the database.
+1. A user opens the dashboard or customer assessment form in a browser.
+2. Flask validates required customer metadata and all 19 feature values.
+3. The application creates a pandas DataFrame in the feature order defined by feature_schema.py.
+4. The locally trained scikit-learn Pipeline performs imputation, scaling and categorical encoding, then the Decision Tree estimates churn class and probability.
+5. The application maps probability to a presentation band (Low below 40%, Medium 40% to below 70%, High 70% or above), creates rule-based review prompts, and stores the assessment using SQLAlchemy.
+6. Dashboard counters and prediction history query the local database.
 
 ## Components
 
-- `app.py`: Flask application factory, routes, validation, model invocation, persistence, and retention suggestions.
-- `model/best_customer_churn_model.pkl`: trained end-to-end sklearn pipeline.
-- `templates/`: dashboard, input, result, and history pages.
-- `static/css/style.css`: responsive dark-theme visual system.
-- `static/js/app.js`: small client-side interaction helpers.
-- `database/schema.mysql.sql`: optional MySQL schema reference.
-- `notebooks/`: executed model-training notebook.
+- app.py: Flask application factory, routes, validation, inference, persistence and retention prompts.
+- feature_schema.py: one canonical ordered feature list and accepted categorical values.
+- scripts/train_model.py: reproducible preprocessing-plus-Decision-Tree training script.
+- model/best_customer_churn_model.pkl: generated locally; deliberately not committed.
+- model/model_metadata.json: generated model version, feature order and holdout metrics.
+- templates/: dashboard, input form, result and history pages.
+- static/: responsive styles and minimal browser interaction.
+- tests/test_app.py: route, validation, model availability and persistence tests.
+
+## Model and data lifecycle
+
+The raw IBM Telco Customer Churn CSV is obtained separately and is not committed.
+The training script uses a stratified 80/20 split with random state 42 and writes a
+joblib artifact. The saved model must be loaded with the pinned scikit-learn 1.6.1.
+Never load a model artifact from an untrusted source: joblib/pickle deserialization
+can execute code.
 
 ## Design constraints
 
-The serialized pipeline must be loaded with the scikit-learn version used when it was saved (1.6.1). Feature names and categorical option values must remain consistent with the training notebook. The application intentionally uses SQLite by default to keep local setup simple; MySQL is optional.
+- Feature names, values and order must match the training pipeline.
+- The local SQLite database is the default; MySQL is optional via DATABASE_URL.
+- If the model artifact is absent, dashboard and history remain usable but model
+  scoring is disabled and readiness returns HTTP 503.
+- This is a local educational prototype, not a production customer decision system.

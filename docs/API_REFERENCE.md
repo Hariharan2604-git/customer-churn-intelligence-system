@@ -1,83 +1,61 @@
 # API and Route Reference
 
-ChurnIQ currently exposes browser-oriented Flask routes plus a JSON health endpoint.
-
-Base URL for local development: `http://127.0.0.1:5050`.
+Base URL for local development: http://127.0.0.1:5050.
 
 ## Routes
 
 | Method | Path | Purpose | Success |
 |---|---|---|---|
-| GET | `/` | Render analytics overview | `200 HTML` |
-| GET | `/predict` | Render customer assessment form | `200 HTML` |
-| POST | `/predict` | Validate input, predict, persist assessment, render result | `200 HTML` |
-| GET | `/predictions` | Render paginated saved history | `200 HTML` |
-| GET | `/predictions/<prediction_id>` | Render one saved assessment | `200 HTML` or `404` |
-| GET | `/health` | Return service/model health metadata | `200 JSON` |
+| GET | / | Render analytics overview | 200 HTML |
+| GET | /predict | Render customer assessment form | 200 HTML |
+| POST | /predict | Validate, score, persist and redirect to result | 302 redirect |
+| GET | /predictions | Render paginated saved history | 200 HTML |
+| GET | /predictions/id | Render one saved assessment | 200 HTML or 404 |
+| GET | /health | Return database and model readiness | 200 ready or 503 degraded |
 
 ## POST /predict
 
-The form expects the customer reference plus all 19 features used by the training pipeline.
+The form requires a customer reference and all 19 input features:
 
-### Customer metadata
+gender, SeniorCitizen, Partner, Dependents, tenure, PhoneService, MultipleLines,
+InternetService, OnlineSecurity, OnlineBackup, DeviceProtection, TechSupport,
+StreamingTV, StreamingMovies, Contract, PaperlessBilling, PaymentMethod,
+MonthlyCharges, TotalCharges.
 
-| Field | Required | Notes |
-|---|---|---|
-| `customer_name` | Yes | Display/reference name; maximum length is controlled by the database model |
-| `contact_email` | No | Optional contact field |
+The accepted categorical values are defined in the Data Dictionary and
+feature_schema.py. Customer reference is required (maximum 100 characters);
+contact email is optional (maximum 254 characters).
 
-### Model input fields
-
-- `gender`
-- `SeniorCitizen`
-- `Partner`
-- `Dependents`
-- `tenure`
-- `PhoneService`
-- `MultipleLines`
-- `InternetService`
-- `OnlineSecurity`
-- `OnlineBackup`
-- `DeviceProtection`
-- `TechSupport`
-- `StreamingTV`
-- `StreamingMovies`
-- `Contract`
-- `PaperlessBilling`
-- `PaymentMethod`
-- `MonthlyCharges`
-- `TotalCharges`
-
-Allowed categorical values should match the choices in the application form and the values used during model training. See [Data Dictionary](DATA_DICTIONARY.md).
-
-### Validation
-
-The backend requires every model feature. It also checks that:
-
-- tenure is an integer from 0 through 72 months;
-- monthly and total charges are non-negative numbers;
+Validation checks:
+- tenure is a whole number from 0 through 72 months;
 - SeniorCitizen is either 0 or 1;
-- a customer reference is provided.
+- monthly and total charges are finite, non-negative numbers;
+- all categorical inputs match an allowed value;
+- the customer reference is present.
 
-On successful scoring, the assessment is committed to the configured SQL database and the result page is rendered. Validation errors are returned to the form with HTTP 400. An unavailable model results in HTTP 503.
+Validation errors return HTTP 400 without scoring or saving. If the trusted local
+model is absent or cannot be loaded, the valid form returns HTTP 503. Successful
+scoring stores the assessment and redirects to its detail page.
 
 ## GET /health
 
-Example response:
+Ready response when the database and model are available:
 
-```json
+~~~json
 {
   "status": "ok",
   "model_loaded": true,
   "database": "connected"
 }
-```
+~~~
 
-Use this endpoint as a local smoke check. The current implementation reports database status based on application configuration/initialization; it is not a comprehensive database readiness probe or production monitoring endpoint.
+If either the database or model is unavailable, the endpoint returns HTTP 503
+with status degraded and the corresponding readiness field.
 
-## Notes
+## Security and scope
 
+- State-changing form submissions use Flask-WTF CSRF protection.
+- Request bodies are size-limited and responses include basic security headers.
 - This is not a versioned public REST API.
-- The prediction form uses standard HTML form submission.
-- No authentication or authorization layer is currently included.
-- Do not expose the development server publicly.
+- Authentication and authorization are not implemented.
+- Do not expose the Flask development server publicly.

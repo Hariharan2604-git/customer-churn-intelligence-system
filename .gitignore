@@ -1,0 +1,16 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.DS_Store
+.env
+instance/
+model/*.pkl
+model/model_metadata.json
+data/*.csv
+data/*.zip
+.ipynb_checkpoints/

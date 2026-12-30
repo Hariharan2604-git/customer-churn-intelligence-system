@@ -1,40 +1,35 @@
 # Deployment and Security Checklist
 
-ChurnIQ is currently an educational local-development prototype. The built-in Flask development server is not suitable for public production exposure.
+ChurnIQ is an educational local-development prototype. The built-in Flask
+development server is not suitable for public production exposure.
+
+## Implemented prototype safeguards
+
+- [x] CSRF protection on state-changing form submissions.
+- [x] Request body size limit.
+- [x] HTTP-only and SameSite session-cookie defaults.
+- [x] Basic content-type, frame and referrer security headers.
+- [x] Input validation before model inference and persistence.
+- [x] Raw CSVs, local database, environment file and model binaries excluded from Git.
 
 ## Before any public deployment
 
-### Application security
-
 - [ ] Add authentication and role-based authorization.
-- [ ] Add CSRF protection to state-changing forms.
-- [ ] Set a strong, unique `SECRET_KEY` using a managed secret store.
-- [ ] Set debug mode off.
-- [ ] Run behind a production WSGI server (for example, Gunicorn) and a reverse proxy.
-- [ ] Enforce HTTPS.
-- [ ] Add secure cookie settings and appropriate security headers.
-- [ ] Add request size limits, rate limits, and input validation.
-- [ ] Avoid logging email addresses or other unnecessary personal data.
-- [ ] Define retention and deletion policies for stored assessments.
+- [ ] Set a strong, unique SECRET_KEY using a managed secret store.
+- [ ] Set debug mode off and run behind a production WSGI server and reverse proxy.
+- [ ] Enforce HTTPS and secure cookies.
+- [ ] Add rate limits, structured logging, monitoring and error reporting.
+- [ ] Define data retention, export and deletion policies.
+- [ ] Use a managed database with least-privilege credentials and backups.
+- [ ] Add schema migrations and disaster-recovery procedures.
 
-### Model governance
+## Model governance
 
-- [ ] Record model version, training dataset version, training date, and dependency versions.
-- [ ] Validate performance on a representative and recent holdout sample.
-- [ ] Check calibration before interpreting predicted probabilities as real-world likelihoods.
-- [ ] Set decision thresholds using business costs and validation data, not arbitrary defaults.
-- [ ] Monitor drift, false positives, and missed churners.
+- [ ] Validate performance on representative and recent holdout data.
+- [ ] Check probability calibration before operational interpretation.
+- [ ] Choose intervention thresholds using business costs and validation data.
+- [ ] Monitor drift, false positives and missed churners.
 - [ ] Require human review before customer outreach or commercial action.
 
-### Database and operations
-
-- [ ] Use a managed database with least-privilege credentials.
-- [ ] Apply schema migrations and define backup/restore procedures.
-- [ ] Store secrets outside the repository.
-- [ ] Add monitoring, structured logs, and error reporting.
-- [ ] Test recovery from model-load and database-connection failures.
-- [ ] Use anonymized or synthetic data in demos and CI.
-
-## Current prototype limitations
-
-The current app does not provide user authentication, authorization, CSRF protection, production deployment configuration, or a full model-monitoring stack. The local SQLite database is intended for development and demonstration.
+The serialized model must be generated from trusted code and data. joblib/pickle
+deserialization can execute code; never load a model file from an untrusted source.

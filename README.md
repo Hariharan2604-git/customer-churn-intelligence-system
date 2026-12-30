@@ -1,169 +1,175 @@
 # ChurnIQ — Customer Churn Intelligence System
 
-<p align="center">
-  <strong>End-to-end customer churn prediction, risk assessment, and retention analytics.</strong>
-</p>
+<p align="center"><strong>End-to-end customer churn prediction, risk assessment, and retention analytics.</strong></p>
 
 <p align="center">
-  <img alt="Python" src="https://img.shields.io/badge/Python-3.9%20%E2%80%93%203.13-3776AB?logo=python&logoColor=white">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white">
   <img alt="Flask" src="https://img.shields.io/badge/Flask-3.1.2-000000?logo=flask">
   <img alt="scikit-learn" src="https://img.shields.io/badge/scikit--learn-1.6.1-F7931E?logo=scikitlearn&logoColor=white">
   <img alt="Database" src="https://img.shields.io/badge/Database-SQLite%20%7C%20MySQL-4479A1?logo=mysql&logoColor=white">
   <img alt="Project status" src="https://img.shields.io/badge/Project-Educational%20Prototype-16A085">
 </p>
 
-ChurnIQ takes a customer churn classification model beyond a notebook and places it inside a web-based customer intelligence workflow. It combines a Flask application, an interactive analytics dashboard, a customer assessment form, saved prediction history, and rule-based retention guidance.
+ChurnIQ is an educational customer-retention prototype built with Flask, pandas,
+scikit-learn, and SQLAlchemy. It provides an analytics dashboard, a 19-feature
+customer assessment form, prediction history, and transparent human-review prompts.
 
-## Highlights
+> **Model availability:** the application source and reproducible training script are
+> included. The raw dataset and generated joblib model are intentionally not stored in
+> Git. Obtain the dataset and train the local model before making predictions.
+> Dashboard and history pages work without the model artifact; the app does not
+> fabricate predictions.
 
-- **Analytics dashboard:** training-cohort KPIs, retained/churned distribution, five-model F1 comparison, and live assessment counters.
-- **Customer assessment:** structured profile, service, contract, and billing inputs.
-- **Model inference:** uses the fitted scikit-learn Pipeline, including its original preprocessing steps.
-- **Risk communication:** predicted class, estimated churn probability, and Low / Medium / High presentation band.
-- **Retention guidance:** transparent rule-based suggestions based on entered customer attributes.
-- **Prediction history:** database-backed assessment log and individual result pages.
-- **Data layer:** SQLite by default; optional MySQL connection.
-- **Reproducibility:** executed notebook, model card, architecture notes, and model-comparison record.
+## Features
 
-## Product screenshots
-
-### Analytics dashboard
-![ChurnIQ analytics dashboard](docs/images/dashboard-overview.png)
-
-### Customer assessment — profile and services
-![Customer prediction form](docs/images/customer-prediction-form-top.png)
-
-### Customer assessment — contract and billing
-![Customer prediction form billing section](docs/images/customer-prediction-form-billing.png)
+- Historical training-cohort KPIs and classifier-comparison dashboard.
+- Assessment form covering the 19 documented IBM Telco features.
+- Input validation before inference or persistence.
+- Local scikit-learn Pipeline loading and probability-based risk presentation.
+- Rule-based retention prompts for human review, not causal explanations.
+- SQLite by default, with an optional MySQL connection string.
+- Paginated assessment history and individual result pages.
+- Health endpoint reporting database and model readiness.
+- CSRF protection, request-size limit, security headers, and HTTP-only session cookies.
+- GitHub Actions test/lint workflow and CodeQL analysis.
 
 ## Technology stack
 
 | Layer | Technology |
 |---|---|
-| Frontend | HTML5, CSS3, JavaScript, Chart.js |
-| Backend | Python, Flask |
-| Machine learning | scikit-learn, pandas, NumPy |
-| Model persistence | Pickle |
-| ORM | Flask-SQLAlchemy |
-| Local database | SQLite |
-| Optional database | MySQL / PyMySQL |
-| Notebook | Google Colab / Jupyter |
-| Quality | pytest, GitHub Actions |
+| Backend | Python 3.11, Flask 3.1.2 |
+| Data and model | pandas, NumPy, scikit-learn 1.6.1 |
+| Model persistence | joblib |
+| Database | Flask-SQLAlchemy, SQLite or optional MySQL |
+| Frontend | HTML5, CSS3, JavaScript |
+| Quality | pytest, Ruff, GitHub Actions, CodeQL |
 
-## Model and evaluation
+## Repository structure
 
-The application uses the **Decision Tree pipeline** selected in the executed notebook by test-set F1-score.
+~~~text
+.
+├── app.py
+├── feature_schema.py
+├── scripts/
+│   └── train_model.py
+├── templates/
+├── static/
+├── tests/
+│   └── test_app.py
+├── docs/
+├── data/
+│   └── README.md
+├── requirements.txt
+└── requirements-dev.txt
+~~~
 
-| Model | Accuracy | Precision | Recall | F1-score | ROC-AUC |
-|---|---:|---:|---:|---:|---:|
-| Decision Tree | 0.740 | 0.507 | **0.791** | **0.618** | 0.828 |
-| Support Vector Machine | 0.744 | 0.512 | 0.773 | 0.616 | 0.821 |
-| Logistic Regression | 0.738 | 0.504 | 0.783 | 0.614 | **0.841** |
-| Random Forest | **0.784** | **0.592** | 0.602 | 0.597 | 0.828 |
-| K-Nearest Neighbors | 0.765 | 0.556 | 0.575 | 0.565 | 0.805 |
+## Quick start
 
-**How to read this:** Random Forest had the highest accuracy, while Decision Tree had the highest F1-score and recall in this run. Decision Tree was selected because the notebook used F1-score as its selection criterion. The right metric depends on the relative business cost of missed churners and false alarms.
-
-### Dataset snapshot
-
-| Measure | Value |
-|---|---:|
-| Records | 7,043 |
-| Retained | 5,174 |
-| Churned | 1,869 |
-| Historical churn rate | 26.54% |
-| Model input features | 19 |
-
-Dataset: [IBM Telco Customer Churn on Kaggle](https://www.kaggle.com/datasets/blastchar/telco-customer-churn). The dataset is not redistributed here; obtain it from the provider and follow its terms.
-
-For methodology and metric notes, see [Model Evaluation](docs/MODEL_EVALUATION.md) and the [Model Card](docs/MODEL_CARD.md).
-
-## Run locally
-
-### Requirements
-
-- Python 3.9–3.13.
-- Internet access for initial dependency installation.
-- **scikit-learn 1.6.1** to load the included serialized pipeline safely and consistently with its training environment.
-
-### Setup
-
-```bash
+~~~bash
 git clone https://github.com/Hariharan2604-git/customer-churn-intelligence-system.git
 cd customer-churn-intelligence-system
 
 python3 -m venv .venv
 source .venv/bin/activate
-
 python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-cp .env.example .env
+python -m pip install -r requirements-dev.txt
 
+export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 PORT=5050 python app.py
-```
+~~~
 
-Open [http://127.0.0.1:5050](http://127.0.0.1:5050). Port 5050 avoids a common macOS conflict with AirPlay Receiver on port 5000.
+Open http://127.0.0.1:5050. On Windows PowerShell, activate with
+.venv\Scripts\Activate.ps1 and set environment variables with $env:NAME="value".
 
-On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1` and copy the environment file with `copy .env.example .env`.
+The application creates a local SQLite database under Flask's instance directory.
+Set DATABASE_URL for MySQL, for example:
+mysql+pymysql://user:password@host/database.
 
-See [Start Here](START_HERE.md) and the [Development Guide](docs/DEVELOPMENT_GUIDE.md) for detailed instructions.
+## Train the model
+
+1. Obtain the IBM Telco Customer Churn dataset from
+   https://www.kaggle.com/datasets/blastchar/telco-customer-churn and review its terms.
+2. Place WA_Fn-UseC_-Telco-Customer-Churn.csv in the data directory.
+3. Run:
+
+~~~bash
+python scripts/train_model.py
+~~~
+
+The script validates required columns, converts TotalCharges to numeric,
+performs a stratified 80/20 split with random state 42, fits an imputation,
+scaling, categorical-encoding and Decision Tree pipeline, evaluates holdout
+metrics, and writes:
+
+- model/best_customer_churn_model.pkl
+- model/model_metadata.json
+
+Generated files are ignored by Git. Only load model files generated locally from
+trusted data and code: joblib/pickle deserialization can execute code.
 
 ## Application routes
 
-| Route | Purpose |
-|---|---|
-| `GET /` | Analytics overview |
-| `GET /predict` | Customer assessment form |
-| `POST /predict` | Score and save a customer assessment |
-| `GET /predictions` | Paginated assessment history |
-| `GET /predictions/<id>` | Previously saved assessment |
-| `GET /health` | Service and model health response |
+| Method | Path | Purpose |
+|---|---|---|
+| GET | / | Analytics overview |
+| GET | /predict | Customer assessment form |
+| POST | /predict | Validate, score, and save an assessment |
+| GET | /predictions | Paginated saved history |
+| GET | /predictions/id | One saved assessment or 404 |
+| GET | /health | JSON readiness for database and model |
 
-See the [API Reference](docs/API_REFERENCE.md) for request and response details.
-
-## Documentation
-
-| Document | Description |
-|---|---|
-| [Product Overview](docs/PROJECT_OVERVIEW.md) | Problem, objectives, scope, and user workflow |
-| [Architecture](docs/ARCHITECTURE.md) | Application components and request flow |
-| [Model Card](docs/MODEL_CARD.md) | Intended use, evaluation, limitations, and responsible use |
-| [Model Evaluation](docs/MODEL_EVALUATION.md) | Metric definitions and comparison interpretation |
-| [Data Dictionary](docs/DATA_DICTIONARY.md) | Meaning and expected values of the 19 model features |
-| [API Reference](docs/API_REFERENCE.md) | Flask routes and health endpoint |
-| [Demo Walkthrough](docs/DEMO_WALKTHROUGH.md) | A repeatable presentation flow using fictional data |
-| [Deployment Checklist](docs/DEPLOYMENT_CHECKLIST.md) | Security and operational work required before production |
-| [Roadmap](docs/ROADMAP.md) | Planned improvements |
-| [Contributing](CONTRIBUTING.md) | Contribution workflow |
-| [Security](SECURITY.md) | Responsible vulnerability reporting |
+Until the model artifact exists, /health reports HTTP 503 with model_loaded=false
+and a valid /predict submission returns HTTP 503 with setup guidance. Once the
+model is trained locally, the health endpoint reports readiness.
 
 ## Quality checks
 
-Install development requirements and run the tests:
-
-```bash
-python -m pip install -r requirements-dev.txt
+~~~bash
+python -m compileall -q app.py feature_schema.py scripts tests
 pytest -q
-```
+ruff check app.py feature_schema.py scripts tests
+~~~
 
-GitHub Actions runs the test suite on pushes and pull requests.
+GitHub Actions runs compilation, linting, and tests. CodeQL analyzes tracked
+Python source files when present.
+
+## Model and evaluation context
+
+The project documentation records an earlier Decision Tree experiment on the
+IBM Telco sample: accuracy 0.740, precision 0.507, recall 0.791, F1-score 0.618,
+and ROC-AUC 0.828. These are historical reference values, not a claim that a
+newly generated local model will reproduce them exactly. Use metrics printed by
+your own training run.
+
+The documented training cohort contains 7,043 records: 5,174 retained and 1,869
+churned customers. New local assessments do not modify those historical figures.
+
+## Documentation
+
+- Product overview: docs/PROJECT_OVERVIEW.md
+- Architecture: docs/ARCHITECTURE.md
+- Data dictionary: docs/DATA_DICTIONARY.md
+- API reference: docs/API_REFERENCE.md
+- Model card: docs/MODEL_CARD.md
+- Model evaluation: docs/MODEL_EVALUATION.md
+- Test plan: docs/TEST_PLAN.md
+- Deployment checklist: docs/DEPLOYMENT_CHECKLIST.md
+- Roadmap: docs/ROADMAP.md
+- Developer guide: docs/DEVELOPMENT_GUIDE.md
 
 ## Responsible use and limitations
 
-Churn estimates are **risk signals, not certainties**. The model was trained on a historical telco sample and may not generalize to different companies, products, customer populations, or time periods. Its displayed probabilities should not be assumed calibrated for a new production population.
+Churn estimates are risk signals, not certainties. The model was trained on a
+historical telco sample and may not generalize to other companies, products,
+customers, or time periods. Probabilities should not be assumed calibrated for
+a new population. Low/Medium/High are presentation bands, not validated
+intervention thresholds.
 
-The Low / Medium / High bands use presentation thresholds of 40% and 70%; these are not validated intervention cutoffs. Retention suggestions are rules-based prompts, not causal explanations or guarantees that an offer will prevent churn.
-
-Use data lawfully, minimize personal information, and require human review before acting on a prediction. Do not use this educational prototype as the sole basis for pricing, eligibility, service denial, or other consequential decisions.
-
-## Roadmap
-
-- Authentication and role-based access control.
-- CSV batch scoring with validation and downloadable results.
-- Model monitoring, drift checks, and versioned model metadata.
-- Explainability with feature-level contributions.
-- Business-specific thresholds based on intervention costs.
-- Production deployment behind a WSGI server, HTTPS, and managed secrets.
+This is an educational local-development prototype. It does not include
+authentication, role-based authorization, production monitoring, database
+migrations, or a production deployment configuration. Do not expose the Flask
+development server publicly. Use lawful, minimized, synthetic or anonymized data
+for demonstrations and require human review before customer-facing action.
 
 ---
 

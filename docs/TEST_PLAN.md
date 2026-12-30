@@ -2,42 +2,41 @@
 
 ## Automated checks
 
-Run the following from the repository root:
+Install the development requirements and run:
 
-```bash
-python -m compileall -q app.py tests
+~~~bash
+python -m compileall -q app.py feature_schema.py scripts tests
+ruff check app.py feature_schema.py scripts tests
 pytest -q
-```
+~~~
 
-The CI workflow should run the same checks on pushes and pull requests.
+GitHub Actions runs these checks on pushes and pull requests.
 
-## Smoke test matrix
+## Automated coverage
+
+- Dashboard, assessment form and prediction history routes render.
+- Health status reflects database and model readiness.
+- A deterministic test model verifies the full prediction and persistence flow.
+- Missing customer reference, invalid tenure and unknown categories are rejected.
+- A missing local model returns HTTP 503 rather than a fabricated prediction.
+- Individual assessment details render and unknown IDs return 404.
+
+## Manual smoke-test matrix
 
 | Area | Scenario | Expected outcome |
 |---|---|---|
-| Model loading | Start app with scikit-learn 1.6.1 and the bundled pipeline | Model status is ready |
-| Health | Request `GET /health` | HTTP 200 JSON with `model_loaded: true` |
-| Dashboard | Request `GET /` | Overview renders with training cohort KPIs |
-| Prediction form | Request `GET /predict` | Customer assessment form renders |
-| Validation | Submit an empty customer reference | Form returns a validation message |
-| Validation | Submit invalid numeric values | Request is rejected without persisting a record |
-| Prediction | Submit a complete synthetic customer profile | Result page shows class, probability, risk band, recommendations |
-| Persistence | Open `GET /predictions` after successful scoring | New assessment appears in history |
+| Model loading | Train a local artifact using scikit-learn 1.6.1 | Model becomes available |
+| Health | Request GET /health | 200 with model_loaded true when database and model are ready |
+| Dashboard | Request GET / | Overview renders historical cohort KPIs |
+| Prediction form | Request GET /predict | Form renders all 19 features |
+| Validation | Submit invalid numeric or category value | HTTP 400; no record stored |
+| Prediction | Submit complete synthetic customer profile with model present | Class, probability, band and prompts render |
+| Persistence | Open GET /predictions after scoring | New assessment appears in history |
 | Detail | Open a saved prediction ID | Stored assessment details render |
 
-## Manual browser checks
+## Data policy
 
-- Confirm the dashboard is readable at desktop and mobile widths.
-- Confirm the prediction form labels and dropdowns match the model schema.
-- Submit a fictional customer profile.
-- Confirm the result page displays the predicted class and probability.
-- Confirm the record appears in prediction history.
-- Confirm that the historical dataset KPIs do not change when a new assessment is saved.
-
-## Test data policy
-
-Use synthetic or anonymized examples only. Never place real names, email addresses, or other customer identifiers in screenshots, logs, fixtures, or commits.
-
-## Model compatibility
-
-The bundled serialized pipeline was produced with scikit-learn 1.6.1. Automated tests should use the pinned version rather than an arbitrary newer version.
+Use synthetic or anonymized examples only. Do not place real customer names,
+emails, or customer records in fixtures, screenshots or commits. Historical
+training-cohort KPIs are static reference values and are not changed by local
+assessment records.
