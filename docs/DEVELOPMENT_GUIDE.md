@@ -4,7 +4,7 @@
 
 - Python 3.11 is the CI baseline.
 - Install pinned dependencies with python -m pip install -r requirements-dev.txt.
-- Load the saved pipeline with scikit-learn 1.6.1.
+- Load the saved pipeline with scikit-learn 1.8.0 and joblib 1.5.3.
 
 ## Setup
 
@@ -26,9 +26,12 @@ dataset into data/ and run the module from the repository root:
 python -m scripts.train_model
 ~~~
 
-The script writes model/best_customer_churn_model.pkl and
-model/model_metadata.json. Do not load joblib/pickle files from untrusted
-sources because deserialization can execute code.
+The script validates the required columns, compares six candidate classifiers
+using a stratified validation partition, chooses by validation ROC-AUC, refits
+the winner on development data, and evaluates on an untouched test partition.
+It writes model/best_customer_churn_model.pkl and model/model_metadata.json.
+Do not load joblib/pickle files from untrusted sources because deserialization
+can execute code.
 
 ## Run and test
 
@@ -47,6 +50,7 @@ pages remain available while prediction submissions return HTTP 503.
 
 - Keep preprocessing inside the fitted sklearn Pipeline.
 - Preserve the 19 feature names and order in feature_schema.py.
+- Select models with validation data; keep the test partition untouched until final evaluation.
 - Validate form data before prediction or persistence.
 - Keep raw data, model binaries, .env, databases and credentials out of Git.
 - Treat probabilities as estimates and require human review.
