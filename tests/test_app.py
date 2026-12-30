@@ -306,7 +306,7 @@ def test_batch_upload_scores_explains_saves_and_exports_csv(client, app, monkeyp
         assert batch.total_rows == 2
         assert batch.predicted_churn == 2
         assert batch.predicted_stay == 0
-        assert batch.medium_risk == 2
+        assert batch.high_risk == 2
         assert len(batch.results) == 2
         assert batch.results[0]["top_features"][0]["feature"] == "Contract"
         assert Prediction.query.count() == 0

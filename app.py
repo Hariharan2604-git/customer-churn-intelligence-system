@@ -1,6 +1,8 @@
 """ChurnIQ Flask application. Prediction requires a trusted locally trained model."""
 from __future__ import annotations
 
+import csv
+import io
 import json
 import math
 import os
@@ -12,10 +14,11 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-from flask import Blueprint, Flask, current_app, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, Flask, Response, current_app, jsonify, redirect, render_template, request, send_file, url_for
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFProtect
 from sqlalchemy import text
+from werkzeug.utils import secure_filename
 
 from feature_schema import FEATURE_COLUMNS, FEATURE_FIELDS, NUMERIC_FEATURES
 from explainability import ExplainabilityUnavailable, ShapExplainability
@@ -47,6 +50,20 @@ class Prediction(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
 
 
+class BatchRun(db.Model):
+    """A persisted CSV batch and its prediction/explanation results."""
+    id = db.Column(db.Integer, primary_key=True)
+    filename = db.Column(db.String(255), nullable=False)
+    total_rows = db.Column(db.Integer, nullable=False)
+    predicted_churn = db.Column(db.Integer, nullable=False)
+    predicted_stay = db.Column(db.Integer, nullable=False)
+    low_risk = db.Column(db.Integer, nullable=False)
+    medium_risk = db.Column(db.Integer, nullable=False)
+    high_risk = db.Column(db.Integer, nullable=False)
+    results = db.Column(db.JSON, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
+
+
 def create_app(test_config: dict | None = None) -> Flask:
     """Create the Flask app and local database."""
     app = Flask(__name__, instance_relative_config=True)
@@ -59,7 +76,9 @@ def create_app(test_config: dict | None = None) -> Flask:
         MODEL_METADATA_PATH=str(Path(__file__).resolve().parent / "model" / "model_metadata.json"),
         ANALYTICS_DATASET_PATH=str(Path(__file__).resolve().parent / "data" / "WA_Fn-UseC_-Telco-Customer-Churn.csv"),
         ITEMS_PER_PAGE=10,
-        MAX_CONTENT_LENGTH=16 * 1024,
+        MAX_CONTENT_LENGTH=4 * 1024 * 1024,
+        BATCH_MAX_ROWS=500,
+        BATCH_SHAP_CHUNK_SIZE=50,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "").lower() == "true",
@@ -414,6 +433,127 @@ def score_customer(model, features: dict) -> tuple[bool, float]:
     if not math.isfinite(probability) or not 0.0 <= probability <= 1.0:
         raise ValueError("The model returned an invalid churn probability.")
     return str(predicted_label).strip().lower() in {"1", "yes", "true"}, probability
+
+
+def score_customers(model, feature_frame: pd.DataFrame) -> list[tuple[bool, float]]:
+    """Score an ordered frame in one model call and extract churn probabilities."""
+    frame = feature_frame.loc[:, FEATURE_COLUMNS]
+    if frame.empty:
+        return []
+    classes = list(getattr(model, "classes_", [0, 1]))
+    positive_index = next(
+        (i for i, label in enumerate(classes) if str(label).strip().lower() in {"1", "yes", "true"}),
+        None,
+    )
+    if positive_index is None:
+        raise ValueError("The model does not expose a positive churn class.")
+    labels = np.asarray(model.predict(frame)).reshape(-1)
+    probabilities = np.asarray(model.predict_proba(frame), dtype=float)
+    if labels.size != len(frame) or probabilities.ndim != 2:
+        raise ValueError("The model returned an invalid batch prediction shape.")
+    if probabilities.shape[0] != len(frame) or positive_index >= probabilities.shape[1]:
+        raise ValueError("The model returned an invalid batch probability array.")
+    positive_probabilities = probabilities[:, positive_index]
+    if not np.isfinite(positive_probabilities).all():
+        raise ValueError("The model returned non-finite churn probabilities.")
+    if ((positive_probabilities < 0.0) | (positive_probabilities > 1.0)).any():
+        raise ValueError("The model returned probabilities outside 0 and 1.")
+    return [
+        (str(label).strip().lower() in {"1", "yes", "true"}, float(probability))
+        for label, probability in zip(labels, positive_probabilities)
+    ]
+
+
+
+
+def parse_batch_upload(file_storage) -> tuple[list[dict], list[str], str]:
+    """Parse and validate every CSV row before performing model inference."""
+    original_name = (file_storage.filename or "").replace("\\", "/").split("/")[-1]
+    filename = secure_filename(original_name) or "customer-upload.csv"
+    if not original_name or not original_name.lower().endswith(".csv"):
+        return [], ["Upload a .csv file."], filename
+    try:
+        frame = pd.read_csv(
+            file_storage.stream,
+            dtype=str,
+            keep_default_na=False,
+            encoding="utf-8-sig",
+            nrows=current_app.config["BATCH_MAX_ROWS"] + 1,
+        )
+    except (UnicodeDecodeError, pd.errors.ParserError, pd.errors.EmptyDataError, ValueError):
+        return [], ["The uploaded file is not a readable UTF-8 CSV."], filename
+
+    if frame.empty:
+        return [], ["The CSV contains no customer rows."], filename
+    if len(frame) > current_app.config["BATCH_MAX_ROWS"]:
+        return [], [
+            f"The batch limit is {current_app.config['BATCH_MAX_ROWS']} customer rows per upload."
+        ], filename
+
+    frame.columns = [str(column).strip() for column in frame.columns]
+    if frame.columns.duplicated().any():
+        return [], ["The CSV contains duplicate column names after trimming spaces."], filename
+
+    optional_columns = {"customer_name", "customerID", "customer_id", "contact_email", "Churn"}
+    missing = [name for name in FEATURE_COLUMNS if name not in frame.columns]
+    unexpected = [
+        name for name in frame.columns
+        if name not in FEATURE_COLUMNS and name not in optional_columns
+    ]
+    errors = []
+    if missing:
+        errors.append("Missing required model columns: " + ", ".join(missing))
+    if unexpected:
+        errors.append("Unsupported columns: " + ", ".join(unexpected))
+    if errors:
+        errors.append("Download the CSV template to see the accepted column names.")
+        return [], errors, filename
+
+    prepared = []
+    validation_errors = []
+    for index, row in frame.iterrows():
+        values = {str(key): str(value).strip() for key, value in row.to_dict().items()}
+        customer_name = (
+            values.get("customer_name")
+            or values.get("customerID")
+            or values.get("customer_id")
+            or f"Batch customer {index + 1:04d}"
+        )
+        form_values = {
+            "customer_name": customer_name,
+            "contact_email": values.get("contact_email", ""),
+            **{name: values.get(name, "") for name in FEATURE_COLUMNS},
+        }
+        customer, features, row_errors = validate_submission(form_values)
+        if row_errors:
+            validation_errors.extend(
+                [f"CSV row {index + 2}: {message}" for message in row_errors]
+            )
+            if len(validation_errors) >= 30:
+                break
+            continue
+        prepared.append({
+            "customer_name": customer["customer_name"],
+            "contact_email": customer["contact_email"],
+            "features": features,
+        })
+
+    if validation_errors:
+        errors = validation_errors[:30]
+        if len(validation_errors) >= 30:
+            errors.append("Additional validation errors omitted. Correct the file and upload again.")
+        return [], errors, filename
+    return prepared, [], filename
+
+
+def csv_safe_text(value) -> str:
+    """Prefix formula-like text cells to reduce spreadsheet formula injection risk."""
+    text_value = "" if value is None else str(value)
+    if text_value.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + text_value
+    return text_value
+
+
 
 
 def render_prediction_form(values=None, errors=None, status=200):
