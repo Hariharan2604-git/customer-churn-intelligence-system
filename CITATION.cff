@@ -13,3 +13,6 @@ keywords:
   - classification
   - Flask
   - customer analytics
+  - explainable AI
+  - SHAP
+  - batch prediction

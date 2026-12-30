@@ -1,26 +1,43 @@
 # ChurnIQ Roadmap
 
-## Near term
+This roadmap distinguishes implemented capabilities from planned work. A checked item refers to functionality present in the repository; it does not imply production approval.
 
-- [x] Publish the Flask application source, training script and tests.
-- [x] Add CI checks for compilation, linting and application tests.
-- [ ] Obtain the dataset under its provider terms and generate a local model artifact.
-- [ ] Add a reproducible notebook and demo screenshots.
-- [ ] Add CSV export for prediction history.
+## Delivered
 
-## Product enhancements
+- [x] Flask application with single-customer assessment and saved history.
+- [x] Reproducible model-training script with train/validation/test separation.
+- [x] Interactive dashboard with historical cohort and local assessment analytics.
+- [x] Segmentation by contract, tenure, payment method, and internet service.
+- [x] Local TreeSHAP explanations for individual saved assessments.
+- [x] Global TreeSHAP feature importance.
+- [x] CSV batch workflow with whole-file validation, prediction, and per-row explanations.
+- [x] Separate batch persistence and downloadable prediction/SHAP report.
+- [x] pytest coverage, Ruff checks, GitHub Actions CI, and CodeQL.
+- [x] Architecture, API, model, setup, security, demo, and presentation documentation.
 
-- [ ] Add batch scoring for CSV uploads with validation and downloadable results.
-- [ ] Add model and dataset version metadata to each assessment.
-- [ ] Add customer segmentation and cohort analysis.
-- [ ] Add feature-level explanations and dashboard filters.
+## Next product improvements
 
-## Production-readiness
+- [ ] Batch portfolio analytics across multiple uploaded runs.
+- [ ] Batch comparison by cohort, date, model version, and risk band.
+- [ ] Model and dataset version identifiers attached to every assessment and batch.
+- [ ] Exportable PDF management summary in addition to CSV.
+- [ ] More detailed calibration and threshold analysis.
+- [ ] Prediction drift and input-distribution monitoring.
 
-- [ ] Authentication and role-based access control.
-- [ ] Production deployment behind HTTPS and a WSGI server.
-- [ ] Database migrations, backups and data-retention controls.
-- [ ] Monitoring for input drift, output drift and model quality.
-- [ ] Model retraining and approval workflow.
+## Production-readiness work
 
-Items are proposals, not claims of existing functionality.
+- [ ] Authentication, authorization, and ownership checks for assessments and batch exports.
+- [ ] Database migrations, backup/restore, and retention/deletion workflows.
+- [ ] Managed secrets, HTTPS, production WSGI server, and deployment configuration.
+- [ ] Rate limiting, structured logs, metrics, and error monitoring.
+- [ ] Representative external validation and probability calibration.
+- [ ] Model approval, retraining, and rollback process.
+- [ ] Privacy review for uploaded data and exported reports.
+
+## Research and learning
+
+- [ ] Add a reproducible exploratory-analysis notebook.
+- [ ] Add model comparison visualizations and error analysis.
+- [ ] Evaluate additional explainability and fairness diagnostics.
+
+The raw training dataset, local database, and generated model binaries remain excluded from Git. Obtain or generate them locally before scoring is available.

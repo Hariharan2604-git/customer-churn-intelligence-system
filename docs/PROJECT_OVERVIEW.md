@@ -1,57 +1,76 @@
-# Product Overview
+# ChurnIQ — Product Overview
 
-## Problem
+## Product purpose
 
-Customer churn can reduce recurring revenue and increase customer acquisition costs. A business may have customer profile, service, contract, and billing data but lack a consistent way to identify accounts that warrant proactive review.
+ChurnIQ is an educational customer-retention intelligence prototype. It demonstrates how a historical customer dataset and a trained binary classifier can be integrated into a web workflow for single-customer scoring, explainability, cohort analytics, and CSV batch assessment.
 
-## Project objective
+It is intended for learning, demonstrations, and technical portfolio review. It is not an approved production decision system.
 
-ChurnIQ demonstrates an end-to-end workflow that estimates churn risk from customer attributes and presents the result in a lightweight web application.
+## Current capabilities
 
-## Intended users
+| Capability | Implemented behavior |
+|---|---|
+| Historical analytics | IBM Telco cohort counts, churn rate, and segment-level churn rates |
+| Live analytics | Counts and trends from locally saved individual assessments |
+| Single assessment | Validates 19 model features, predicts churn class/probability, and saves the result |
+| Local explainability | TreeSHAP contributions for one saved assessment |
+| Global explainability | Mean absolute TreeSHAP importance grouped to original input fields |
+| Batch prediction | CSV upload, whole-file validation, bulk scoring, per-row SHAP, persistence, and CSV export |
+| Prediction history | Paginated history for individual assessments |
+| Persistence | SQLAlchemy with SQLite by default and optional MySQL |
+| Engineering quality | pytest, Ruff, GitHub Actions, and CodeQL |
 
-- Students demonstrating an applied machine-learning project.
-- Analysts exploring customer churn patterns.
-- Reviewers evaluating an end-to-end ML-to-web workflow.
+## User journeys
 
-This is an educational prototype, not a production customer decision system.
-
-## Core user journey
+### Single-customer assessment
 
 1. Open the analytics overview.
-2. Review historical training-cohort statistics and model evaluation metrics.
-3. Open the customer assessment form.
-4. Enter the required customer, service, contract, and billing attributes.
-5. Submit the form to the Flask backend.
-6. The backend validates the fields and builds a one-row pandas DataFrame in the model's expected feature order.
-7. The fitted scikit-learn Pipeline returns a predicted class and churn probability.
-8. The app maps the probability to a display risk band and generates rule-based retention prompts.
-9. The assessment is saved to the configured database.
-10. Review the result and later find it in prediction history.
+2. Open the assessment form and enter the customer reference and 19 input fields.
+3. Flask validates the form and builds a DataFrame in canonical feature order.
+4. The saved scikit-learn Pipeline produces a class and churn probability.
+5. The app assigns a presentation risk band and creates human-review prompts.
+6. The result is saved as a `Prediction`.
+7. The result page obtains a local TreeSHAP explanation for the saved inputs.
+8. The assessment can be revisited from prediction history.
 
-## Main modules
+### CSV batch assessment
 
-| Module | Responsibility |
+1. Download the CSV template from `/batch/template`.
+2. Provide one customer per row, with all 19 required model feature columns.
+3. Upload a UTF-8 CSV (maximum 500 rows and 4 MB).
+4. ChurnIQ validates headers and every row before inference.
+5. The model scores the feature frame; TreeSHAP explanations are computed in bounded chunks.
+6. A completed run and its per-row results are saved together as a `BatchRun`.
+7. The batch result page presents outcomes, probabilities, risk bands, and the top three SHAP drivers.
+8. Download the batch CSV report.
+
+A batch upload is rejected as a whole if a row fails validation. Batch runs remain separate from individual `Prediction` history.
+
+## Model and data
+
+The project uses the IBM Telco Customer Churn sample. The model accepts 19 customer/service/contract/billing features; the customer identifier is not a model input and the target `Churn` is excluded at prediction time.
+
+The training script uses a stratified 60/20/20 train/validation/test split with random state 42. Six candidate classifiers are compared by validation ROC-AUC. The current reproducible run selected Gradient Boosting and reported a holdout ROC-AUC of 0.8434. Full details are in the [model card](MODEL_CARD.md) and [evaluation notes](MODEL_EVALUATION.md).
+
+Raw data and locally generated model artifacts are intentionally not committed.
+
+## Main components
+
+| Component | Responsibility |
 |---|---|
-| Analytics overview | Historical sample KPIs, model comparison, and app assessment counts |
-| Customer assessment | Form input, validation, model inference |
-| Prediction result | Predicted class, probability, risk band, and recommendations |
-| Prediction history | Browse and reopen saved assessments |
-| Model layer | Load the fitted preprocessing-plus-classifier pipeline |
-| Persistence layer | Store assessments using SQLAlchemy and SQLite/MySQL |
+| `app.py` | Flask factory, routes, validation, scoring, analytics, batch processing, and persistence |
+| `feature_schema.py` | Canonical model input fields and accepted categories |
+| `scripts/train_model.py` | Model comparison, fitting, holdout evaluation, and metadata generation |
+| `explainability.py` | Local/global TreeSHAP, original-feature grouping, and multi-row explanations |
+| `templates/` | Dashboard, assessment, result, history, and batch pages |
+| `static/` | Responsive styles and browser interactions |
+| `tests/` | Route, validation, persistence, batch, API, and TreeSHAP integration tests |
 
-## Success criteria
+## Responsible-use boundaries
 
-- The saved model loads with its training scikit-learn version.
-- The dashboard clearly distinguishes training statistics from app-generated assessment data.
-- Valid input produces a model prediction.
-- Invalid or incomplete input is rejected with a useful message.
-- Each successful assessment is stored and can be reopened from history.
-- Model limitations and appropriate human oversight are documented.
-
-## Out of scope
-
-- Guaranteed prediction of individual customer behavior.
-- Causal explanation of why a customer leaves.
-- Automatic customer contact or discounts.
-- Production-grade identity, authorization, audit, and compliance controls.
+- A probability is a model estimate, not a fact about an individual.
+- Low/Medium/High risk bands are display categories, not validated intervention thresholds.
+- SHAP describes model behavior relative to a reference population; it is not causal evidence.
+- The historical telco sample may not represent another business or current population.
+- Human review is required before customer-facing or commercial action.
+- Authentication and role-based authorization are not implemented.

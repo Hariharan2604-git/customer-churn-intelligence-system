@@ -1,210 +1,205 @@
 # ChurnIQ — Customer Churn Intelligence System
 
-<p align="center"><strong>End-to-end customer churn prediction, risk assessment, and retention analytics.</strong></p>
+<p align="center"><strong>An end-to-end, explainable customer churn prediction and retention analytics application.</strong></p>
 
-ChurnIQ is an educational customer-retention prototype built with Flask, pandas,
-scikit-learn, and SQLAlchemy. It provides an analytics dashboard, a 19-feature
-customer assessment form, prediction history, and human-review prompts.
+<p align="center">
+<a href="https://github.com/Hariharan2604-git/customer-churn-intelligence-system/actions/workflows/ci.yml"><img src="https://github.com/Hariharan2604-git/customer-churn-intelligence-system/actions/workflows/ci.yml/badge.svg?branch=main" alt="Python CI"></a>
+<a href="https://github.com/Hariharan2604-git/customer-churn-intelligence-system/actions/workflows/codeql.yml"><img src="https://github.com/Hariharan2604-git/customer-churn-intelligence-system/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL"></a>
+<img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white" alt="Python 3.11+">
+<img src="https://img.shields.io/badge/Flask-3.1.2-000000?logo=flask&logoColor=white" alt="Flask 3.1.2">
+<img src="https://img.shields.io/badge/SHAP-0.50.0-6A5ACD" alt="SHAP 0.50.0">
+<img src="https://img.shields.io/badge/Project-Educational%20Prototype-0F766E" alt="Educational prototype">
+</p>
 
-> **Model availability:** application source and a reproducible model-selection
-> training script are included. The raw dataset and generated joblib model are
-> intentionally not stored in Git. Obtain the dataset and train the local model
-> before making predictions. Dashboard and history pages work without the model;
-> the app does not fabricate predictions.
+ChurnIQ demonstrates a complete machine-learning application lifecycle: local model training, single-customer scoring, cohort analytics, local and global SHAP explanations, and CSV batch prediction with downloadable results. It is built with Flask, pandas, scikit-learn, SQLAlchemy, and SHAP.
 
-## Features
+> **Scope:** ChurnIQ is an educational local-development decision-support prototype, not a production customer decision system. Probabilities are estimates, SHAP values are model attributions rather than causal explanations, and human review is required before customer-facing action.
 
-- Interactive analytics dashboard backed by saved assessment records and the local IBM CSV.
-- Churn-versus-stay, risk distribution, monthly activity, and cohort segmentation charts.
-- Refreshable dashboard data and interactive trend-window and segment controls.
-- Model performance cards populated from the training metadata JSON.
-- Local and global SHAP explanations for individual predictions and cohort-level feature drivers.
-- CSV batch prediction for up to 500 customer rows, with per-customer TreeSHAP explanations.
-- Persisted batch summaries and downloadable prediction/explanation CSV reports.
-- Validated 19-feature customer assessment form.
-- Local scikit-learn pipeline inference with estimated probability and risk band.
-- Rule-based retention prompts for human review.
-- SQLite by default, optional MySQL.
-- Paginated prediction history and detail pages.
-- Database/model readiness endpoint.
-- CSRF protection, request-size limit, basic security headers and HTTP-only cookies.
-- GitHub Actions tests and CodeQL analysis.
+## Highlights
+
+- Interactive dashboard separating historical cohort statistics from live local assessments.
+- Validated 19-feature single-customer assessment and prediction history.
+- Local TreeSHAP explanations showing positive and negative feature contributions.
+- Global feature importance using mean absolute grouped SHAP values.
+- CSV batch prediction for up to **500 rows** and **4 MB** per upload.
+- Per-customer batch predictions and SHAP explanations, separate batch persistence, and downloadable CSV reports.
+- SQLite by default, with optional MySQL support.
+- pytest, Ruff, GitHub Actions, and CodeQL.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    U[Browser] --> W[Flask application]
+    W --> V[Form and CSV validation]
+    V --> M[Saved scikit-learn Pipeline]
+    M --> P[Churn probability and outcome]
+    M --> S[TreeSHAP explainability]
+    P --> D[(SQLAlchemy database)]
+    S --> D
+    D --> A[Analytics and result pages]
+    C[Local IBM Telco CSV] --> H[Historical cohort analytics]
+    C --> S
+    H --> A
+    P --> X[Batch CSV export]
+    S --> X
+```
+
+Individual `Prediction` records and batch `BatchRun` records are stored separately. A batch upload does not create one individual history record per uploaded row.
 
 ## Technology stack
 
 | Layer | Technology |
 |---|---|
-| Backend | Python 3.11, Flask 3.1.2 |
-| Model | pandas 2.2.3, NumPy 2.3.5, scikit-learn 1.8.0, joblib 1.5.3, SHAP 0.50.0 |
-| Database | Flask-SQLAlchemy, SQLite or MySQL |
-| Frontend | HTML5, CSS3, JavaScript |
-| Quality | pytest, Ruff, GitHub Actions, CodeQL |
+| Application | Python 3.11 CI baseline, Flask 3.1.2 |
+| Data processing | pandas 2.2.3, NumPy 2.3.5 |
+| Machine learning | scikit-learn 1.8.0, joblib 1.5.3 |
+| Explainability | SHAP 0.50.0, TreeExplainer |
+| Persistence | Flask-SQLAlchemy 3.1.1, SQLite, optional PyMySQL |
+| Frontend | HTML5, CSS3, vanilla JavaScript |
+| Quality | pytest 8.3.4, Ruff 0.9.6, GitHub Actions, CodeQL |
+
+Dependencies are pinned in `requirements.txt` and `requirements-dev.txt`. Keep scikit-learn and joblib aligned with the locally generated model artifact.
 
 ## Quick start
 
-~~~bash
+### 1. Clone and install
+
+```bash
 git clone https://github.com/Hariharan2604-git/customer-churn-intelligence-system.git
 cd customer-churn-intelligence-system
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements-dev.txt
+```
+
+On Windows PowerShell, activate with `.venv\\Scripts\\Activate.ps1`.
+
+### 2. Obtain the dataset and train the model
+
+The raw dataset and generated model artifacts are intentionally excluded from Git. Obtain the IBM Telco Customer Churn CSV from the [Kaggle dataset page](https://www.kaggle.com/datasets/blastchar/telco-customer-churn), review its terms, and place it at:
+
+```text
+data/WA_Fn-UseC_-Telco-Customer-Churn.csv
+```
+
+Train from the repository root:
+
+```bash
+python -m scripts.train_model
+```
+
+The script validates feature and target columns, fits preprocessing inside each scikit-learn pipeline, uses a stratified 60/20/20 train/validation/test split (random state 42), compares six classifiers using validation ROC-AUC, refits the selected model on development data, and evaluates once on the untouched test partition.
+
+Generated local files:
+- `model/best_customer_churn_model.pkl`
+- `model/model_metadata.json`
+
+These artifacts are ignored by Git. Only load joblib/pickle files created from trusted code and data because deserialization can execute code.
+
+### 3. Run the application
+
+```bash
 export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 PORT=5050 python app.py
-~~~
+```
 
-Open http://127.0.0.1:5050. On Windows PowerShell, activate with
-.venv\Scripts\Activate.ps1 and set environment variables with $env:NAME="value".
+Open [http://127.0.0.1:5050](http://127.0.0.1:5050). The dashboard and history can render before a model is trained; prediction, batch scoring, and SHAP features require the local model artifact. The application reports when the model is unavailable rather than fabricating results.
 
-SQLite is created under Flask's instance directory. Set DATABASE_URL for MySQL,
-for example mysql+pymysql://user:password@host/database.
+SQLite is the default database. Set `DATABASE_URL` to use a configured MySQL connection.
 
-## Train the model
+## Batch prediction
 
-1. Obtain the IBM Telco Customer Churn dataset from
-   https://www.kaggle.com/datasets/blastchar/telco-customer-churn and review its terms.
-2. Place WA_Fn-UseC_-Telco-Customer-Churn.csv in the data directory.
-3. Run the module command from the repository root:
+Open **Batch prediction** from the navigation or visit `/batch`.
 
-~~~bash
-python -m scripts.train_model
-~~~
+1. Download the sample file from `/batch/template`.
+2. Add one customer profile per CSV row.
+3. Upload the UTF-8 CSV.
+4. ChurnIQ validates the complete file before inference.
+5. Every valid row receives a churn outcome, probability, presentation risk band, and TreeSHAP explanation.
+6. Review the saved batch and download the report.
 
-The training script validates the required columns, converts TotalCharges to
-numeric, compares six classifiers on a validation split, selects the best model
-by validation ROC-AUC, refits it on the combined development data, and evaluates
-it once on a separate test holdout. Preprocessing remains inside each fitted
-scikit-learn Pipeline to prevent imputation/scaling/encoding leakage.
+**Limits:** 500 customer rows and 4 MB per upload. If any row is invalid, the complete upload is rejected and no partial batch is saved.
 
-The script writes:
-- model/best_customer_churn_model.pkl
-- model/model_metadata.json
+Required headers are the exact 19 fields defined in `feature_schema.py`:
 
-Generated files are ignored by Git. The model artifact must be loaded with the
-pinned scikit-learn and joblib versions in requirements.txt. Only load model
-files created locally from trusted data and code: joblib/pickle deserialization
-can execute code.
+`gender`, `SeniorCitizen`, `Partner`, `Dependents`, `tenure`, `PhoneService`, `MultipleLines`, `InternetService`, `OnlineSecurity`, `OnlineBackup`, `DeviceProtection`, `TechSupport`, `StreamingTV`, `StreamingMovies`, `Contract`, `PaperlessBilling`, `PaymentMethod`, `MonthlyCharges`, and `TotalCharges`.
 
-## CSV batch prediction
+Optional reference columns are `customer_name`, `customerID` or `customer_id`, and `contact_email`. The IBM `Churn` target column is ignored if supplied. If no reference is present, ChurnIQ assigns a row reference.
 
-Open **Batch prediction** in the navigation or visit \`/batch\`. Download the
-provided template from \`/batch/template\`, fill one customer per row, then
-upload the CSV. The batch limit is 500 rows and 4 MB per request.
+Completed batches are stored in the separate `batch_runs` table. The downloadable CSV contains predictions, all 19 inputs, SHAP baseline/additivity diagnostics, and the top three feature contributions. Formula-like text is escaped for spreadsheet safety. Use synthetic or anonymized data for demonstrations.
 
-Required headers are the exact 19 feature names from feature_schema.py:
-\`gender\`, \`SeniorCitizen\`, \`Partner\`, \`Dependents\`, \`tenure\`,
-\`PhoneService\`, \`MultipleLines\`, \`InternetService\`, \`OnlineSecurity\`,
-\`OnlineBackup\`, \`DeviceProtection\`, \`TechSupport\`, \`StreamingTV\`,
-\`StreamingMovies\`, \`Contract\`, \`PaperlessBilling\`, \`PaymentMethod\`,
-\`MonthlyCharges\`, and \`TotalCharges\`.
+## SHAP explainability
 
-Optional reference columns are \`customer_name\`, \`customerID\` or
-\`customer_id\`, and \`contact_email\`. If no reference column is provided,
-ChurnIQ assigns a batch row reference. The IBM dataset's optional \`Churn\`
-target column is ignored. Use the exact accepted category spellings from the
-single-customer assessment form.
+ChurnIQ applies probability-output TreeSHAP to the Gradient Boosting classifier inside the saved preprocessing pipeline.
 
-The whole file is validated before prediction. If any row is invalid, no batch
-is scored or saved; the page identifies the CSV row and validation issue.
-Accepted rows are scored with one model prediction call and SHAP values are
-computed in bounded chunks. A completed batch is stored in the separate
-\`batch_runs\` table; it does not create individual Prediction history records
-or alter prior single-customer assessments. The batch result page can export
-probability, presentation risk band, all 19 inputs and the top three SHAP
-drivers for each row.
+- **Local explanations:** the individual result page shows a reference baseline and positive/negative feature contributions in churn-probability percentage points.
+- **Global explanations:** the dashboard ranks original input fields by mean absolute grouped SHAP contributions.
+- **Reference data:** up to 100 deterministic cohort rows are used as the interventional background; global importance uses a separate deterministic sample of up to 250 rows.
+- **Feature mapping:** one-hot contributions are grouped back into the original 19 input features.
 
-The export is intended for spreadsheet review. Formula-like text cells are
-escaped before CSV output. Uploaded content is stored locally in the configured
-database; use synthetic or appropriately anonymized customer references and
-contact details for demonstrations.
+Positive contributions push an estimate toward churn; negative contributions push it away. Global absolute importance indicates strength, not direction. SHAP does not establish causality or a customer's true reason for leaving.
 
-## Model explainability
+## Model evaluation
 
-ChurnIQ uses SHAP TreeExplainer against the fitted Gradient Boosting classifier
-inside the saved preprocessing pipeline. Explanations are computed in churn
-probability space, then one-hot encoded contributions are grouped back into the
-original 19 customer input fields.
+The current reproducible run selected **Gradient Boosting** by validation ROC-AUC.
 
-- **Local explanations:** each saved assessment detail page shows the reference
-  baseline, the assessment's estimated churn probability, and the strongest
-  positive/negative feature contributions in percentage points.
-- **Global explanations:** the dashboard ranks input fields by mean absolute
-  grouped SHAP contribution across a deterministic sample of the historical
-  IBM cohort.
-- **Reference population:** 100 deterministic CSV rows are used as the
-  interventional TreeSHAP background; up to 250 separate rows are used for the
-  global importance summary. The reference sample contains feature columns
-  only; customer identifiers and churn labels are not sent to the browser.
-- **API privacy:** explanation endpoints return feature labels, feature values
-  for the selected saved assessment, attribution values and aggregate feature
-  importance. They do not return customer names, contact emails or raw CSV rows.
+| Holdout metric | Result |
+|---|---:|
+| Accuracy | 0.8062 |
+| Precision | 0.6735 |
+| Recall | 0.5241 |
+| F1-score | 0.5895 |
+| ROC-AUC | 0.8434 |
 
-Positive SHAP contributions move the model estimate toward churn; negative
-contributions move it away. SHAP explanations describe how this fitted model
-uses the supplied features. They do not prove causation, establish why a person
-will churn, or show that changing a feature will change the outcome. Human
-review remains required.
+The IBM Telco reference cohort contains 7,043 rows: 5,174 retained and 1,869 churned (26.54% historical churn). These are results from one split, not a guarantee of performance on new populations.
 
-## Application routes
+Low/Medium/High bands (<40%, 40% to <70%, and ≥70%) are presentation categories, not validated intervention thresholds.
 
-| Method | Path | Purpose |
+## Routes and API
+
+| Method | Route | Purpose |
 |---|---|---|
-| GET | / | Interactive analytics overview |
-| GET | /api/analytics | Aggregate dashboard analytics JSON |
-| GET | /api/explainability | Global mean-absolute TreeSHAP feature importance |
-| GET | /api/explanations/id | Local TreeSHAP explanation for a saved assessment |
-| GET | /batch | Batch CSV upload page |
-| POST | /batch | Validate, score, explain and save a batch |
-| GET | /batch/template | Download the CSV upload template |
-| GET | /batch/id | View saved batch results |
-| GET | /batch/id/download | Download batch predictions and SHAP drivers |
-| GET | /predict | Assessment form |
-| POST | /predict | Validate, score and save an assessment |
-| GET | /predictions | Paginated history |
-| GET | /predictions/id | Individual assessment or 404 |
-| GET | /health | Database and model readiness |
+| GET | `/` | Interactive analytics dashboard |
+| GET | `/api/analytics` | Aggregate cohort, model, and assessment analytics |
+| GET | `/api/explainability` | Global TreeSHAP feature importance |
+| GET | `/api/explanations/{prediction_id}` | Local TreeSHAP explanation |
+| GET / POST | `/batch` | CSV batch workflow |
+| GET | `/batch/template` | Download CSV template |
+| GET | `/batch/{batch_id}` | View saved batch results |
+| GET | `/batch/{batch_id}/download` | Download batch results CSV |
+| GET / POST | `/predict` | Single-customer assessment |
+| GET | `/predictions` | Paginated prediction history |
+| GET | `/predictions/{prediction_id}` | Assessment result |
+| GET | `/health` | Database and model readiness |
 
-Until the model artifact exists, /health returns HTTP 503 with model_loaded=false
-and a valid /predict submission returns HTTP 503 with setup guidance. Once the
-model is trained locally, the health endpoint reports readiness.
+See [API Reference](docs/API_REFERENCE.md) for response details and status codes.
 
 ## Quality checks
 
-~~~bash
-python -m compileall -q app.py feature_schema.py scripts tests
-pytest -q
-ruff check app.py feature_schema.py scripts tests
-~~~
+```bash
+python -m compileall -q app.py feature_schema.py explainability.py scripts tests
+ruff check app.py feature_schema.py explainability.py scripts tests
+python -m pytest -q
+```
 
-GitHub Actions runs compilation, linting and tests. CodeQL analyzes tracked
-Python source files when present.
-
-## Reproducible training run
-
-On the IBM Telco sample CSV with random state 42, the validation comparison
-selected Gradient Boosting (validation ROC-AUC 0.8406). After refitting on the
-development partition, the untouched test set returned accuracy 0.8062,
-precision 0.6735, recall 0.5241, F1-score 0.5895, and ROC-AUC 0.8434.
-These are one reproducible split's results, not a guarantee of performance on
-new populations.
-
-The documented cohort contains 7,043 records: 5,174 retained and 1,869 churned.
-New local assessment records do not change those historical figures.
+GitHub Actions runs Python CI and CodeQL on updates to `main`. The verified batch implementation passed the repository's 21-test suite, Ruff, compilation, and CodeQL. The badges above show the current branch status.
 
 ## Documentation
 
-Product overview, architecture, data dictionary, API reference, model card,
-model evaluation, test plan, deployment checklist, roadmap and developer guide
-are maintained under docs/.
+- [Project overview](docs/PROJECT_OVERVIEW.md) · [Architecture](docs/ARCHITECTURE.md) · [Data dictionary](docs/DATA_DICTIONARY.md)
+- [Model card](docs/MODEL_CARD.md) · [Model evaluation](docs/MODEL_EVALUATION.md) · [API reference](docs/API_REFERENCE.md)
+- [Demo walkthrough](docs/DEMO_WALKTHROUGH.md) · [Presentation guide](docs/PROJECT_PRESENTATION.md)
+- [Development guide](docs/DEVELOPMENT_GUIDE.md) · [Test plan](docs/TEST_PLAN.md) · [Deployment checklist](docs/DEPLOYMENT_CHECKLIST.md)
+- [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md)
 
-## Responsible use and limitations
+## Security and responsible use
 
-Churn estimates are risk signals, not certainties. Probabilities should not be
-assumed calibrated for new populations. Low/Medium/High are presentation bands,
-not validated intervention thresholds. Require human review before customer-
-facing action.
+The prototype includes CSRF protection on form submissions, server-side validation, a request-size limit, basic security headers, and local-data exclusions in `.gitignore`. It does **not** include authentication or role-based authorization. Do not expose the Flask development server or batch download routes to the public internet.
 
-This is an educational local-development prototype. It does not include
-authentication, role-based authorization, production monitoring, database
-migrations or production deployment configuration. Do not expose the Flask
-development server publicly. Use lawful, minimized, synthetic or anonymized data.
+Do not commit raw customer data, local databases, model binaries, secrets, exports, or real customer details in screenshots. Churn probabilities and SHAP attributions are decision-support signals only; require human review before customer-facing action.
+
+## License
+
+No open-source license is currently declared in this repository. Contact the repository owner before redistributing or reusing the project.

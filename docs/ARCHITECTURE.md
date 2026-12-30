@@ -1,50 +1,58 @@
-# Architecture
+# ChurnIQ Architecture
 
 ## Runtime request flow
 
-1. A user opens the dashboard or customer assessment form in a browser.
-2. Flask validates required customer metadata and all 19 feature values.
-3. The application creates a pandas DataFrame in the feature order defined by feature_schema.py.
-4. The locally trained scikit-learn Pipeline performs imputation, scaling and categorical encoding, then the selected classifier estimates churn class and probability.
-5. The application maps probability to a presentation band (Low below 40%, Medium 40% to below 70%, High 70% or above), creates rule-based review prompts, and stores the assessment using SQLAlchemy.
-6. Dashboard counters and prediction history query the local database.
-7. A CSV batch is fully validated, scored in one model call and explained in bounded TreeSHAP chunks before the separate BatchRun record is committed. Batch reports remain distinct from single-customer Prediction history.
+### Single-customer assessment
+
+1. The browser submits a form to Flask.
+2. Flask validates the customer reference and all 19 values defined by `feature_schema.py`.
+3. The application builds a pandas DataFrame in canonical feature order.
+4. The saved scikit-learn Pipeline performs preprocessing and classification.
+5. The application extracts churn-positive probability, maps it to a presentation band, and creates review prompts.
+6. SQLAlchemy persists a `Prediction` record.
+7. The result page requests a probability-scale TreeSHAP explanation for the saved inputs.
+
+### Batch assessment
+
+1. Flask accepts a UTF-8 CSV upload (maximum 4 MB and 500 rows).
+2. The CSV parser checks exact required headers and validates every row.
+3. Any validation error rejects the complete file before inference.
+4. The model scores the ordered feature frame.
+5. TreeSHAP computes row explanations in bounded chunks.
+6. The application assembles customer-level outputs and commits one `BatchRun` record.
+7. The batch page presents outcomes and top SHAP drivers; the export route builds a spreadsheet-ready CSV.
+
+Batch records remain separate from the individual `Prediction` table. The batch flow does not write one Prediction row per uploaded customer.
 
 ## Components
 
-- app.py: Flask application factory, routes, validation, inference, persistence, analytics and explanation endpoints.
-- explainability.py: probability-scale TreeSHAP service that groups transformed contributions back to the original 19 input fields and supports bounded batch explanations.
-- feature_schema.py: one canonical ordered feature list and accepted categorical values.
-- scripts/train_model.py: reproducible multi-classifier model-selection training script.
-- model/best_customer_churn_model.pkl: generated locally; deliberately not committed.
-- model/model_metadata.json: selected algorithm, library versions, feature order, validation scores and test metrics.
-- templates/: dashboard, input form, result and history pages.
-- static/: responsive styles and minimal browser interaction.
-- tests/test_app.py: route, validation, analytics API, explanation API and persistence tests.
-- tests/test_explainability.py: real TreeSHAP additivity, global-importance and multi-row explanation tests.
+- `app.py`: Flask factory, routes, configuration, validation, scoring, analytics, batch processing, and persistence.
+- `feature_schema.py`: canonical ordered 19-feature schema, field labels, and accepted categories.
+- `scripts/train_model.py`: reproducible train/validation/test split, six-model comparison, final refit, holdout metrics, and metadata.
+- `explainability.py`: probability-scale TreeSHAP, transformed-to-original feature grouping, and bounded multi-row explanation.
+- `templates/`: dashboard, assessment, result, history, and batch pages.
+- `static/`: styles and browser-side dashboard/SHAP interactions.
+- `tests/`: application, validation, persistence, batch, API, and TreeSHAP integration tests.
 
-## Model and data lifecycle
+## Data lifecycle
 
-The raw IBM Telco Customer Churn CSV is obtained separately and is not committed.
-The training script makes a stratified 60/20/20 train/validation/test split with
-random state 42. Six candidate classifiers are compared only on the validation
-partition by ROC-AUC. The selected pipeline is then refitted on the combined
-training and validation data and evaluated once on the untouched test partition.
-Imputation, scaling and encoding are fitted inside each pipeline. SHAP explains the
-classifier in probability space after the fitted preprocessor; one-hot
-contributions are grouped to their source input field. A deterministic local
-cohort sample forms the interventional reference population.
+The raw IBM Telco CSV is obtained separately. The training script excludes the identifier from model inputs, separates the `Churn` target, and fits preprocessing inside each candidate pipeline. It compares six classifiers using validation ROC-AUC, refits the winner on development data, and evaluates on the untouched test partition.
 
-The generated joblib artifact must be loaded with the pinned scikit-learn 1.8.0
-and joblib 1.5.3 versions. Never load model artifacts from untrusted sources:
-joblib/pickle deserialization can execute code.
+The generated model and metadata are local-only artifacts. The app uses a deterministic cohort sample for SHAP reference data. The explanation service groups one-hot contributions back to the original model inputs.
 
-## Design constraints
+## Persistence
 
-- Feature names, values and order must match the training pipeline.
-- The local SQLite database is the default; MySQL is optional via DATABASE_URL. BatchRun is a separate table created by SQLAlchemy create_all, so existing Prediction rows are not altered.
-- If the model artifact is absent, dashboard and history remain usable but model
-  scoring is disabled and readiness returns HTTP 503.
-- SHAP attributions are model explanations, not causal effects or intervention guarantees.
-- The local/global explanation endpoints return attribution aggregates, not customer PII or raw cohort rows.
-- This is a local educational prototype, not a production customer decision system.
+- `Prediction`: individual form-based assessment, probability, band, prompts, and 19 input values.
+- `BatchRun`: batch source filename, aggregate outcome/risk counts, and row-level predictions/SHAP drivers.
+
+SQLite is the default database. MySQL is optional through `DATABASE_URL`. SQLAlchemy creates missing tables; this prototype does not include a schema migration framework.
+
+## Design and safety constraints
+
+- Feature names, types, accepted values, and order must match the trained pipeline.
+- Dashboard cohort statistics and local assessment counts are separate populations.
+- Analytics endpoints return aggregates; individual explanation responses omit customer name and contact email.
+- Batch results and exports are intended for local use; authentication and per-user ownership checks are not implemented.
+- Risk bands are presentation thresholds, not validated intervention policies.
+- SHAP attributions are model explanations, not causal effects.
+- This is an educational prototype, not a production customer decision system.

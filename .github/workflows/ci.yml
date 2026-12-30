@@ -27,8 +27,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-dev.txt
       - name: Compile Python files
-        run: python -m compileall -q app.py feature_schema.py scripts tests
+        run: python -m compileall -q app.py feature_schema.py explainability.py scripts tests
       - name: Run Ruff
-        run: ruff check app.py feature_schema.py scripts tests
+        run: ruff check app.py feature_schema.py explainability.py scripts tests
       - name: Run tests
         run: pytest -q
